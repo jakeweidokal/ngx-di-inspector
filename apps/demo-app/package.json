@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
     "start": "vite",
     "build": "vite build",
+    "build:dev": "vite build --mode development --minify false",
     "preview": "vite preview",
+    "start:prod": "vite build && vite preview",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -17,7 +20,6 @@
     "@angular/platform-browser": "^22.0.0",
     "@angular/router": "^22.0.0",
     "@ngx-di-inspector/core": "workspace:*",
-    "@ngx-di-inspector/overlay": "workspace:*",
     "rxjs": "^7.8.1",
     "zone.js": "~0.15.0"
   },

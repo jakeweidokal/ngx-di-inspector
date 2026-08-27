@@ -6,7 +6,7 @@ export interface RuleOptions {
 }
 
 const createRule = ESLintUtils.RuleCreator(
-  name => `https://github.com/ngx-di-inspector/rules/${name}`
+  name => `https://github.com/jakeweidokal/ngx-di-inspector/tree/main/packages/eslint-plugin`
 );
 
 export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintentionalShadow' | 'suggestProvideShadowed'>({
@@ -15,7 +15,7 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
     type: 'problem',
     docs: {
       description:
-        'Disallow unintentional re-provisioning of root services in component and directive providers',
+        'Disallow unintentional re-provisioning of root services in component, directive, and route providers',
     },
     fixable: 'code',
     hasSuggestions: true,
@@ -60,8 +60,14 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
 
     function checkProviderElements(
       elements: TSESTree.Expression[],
-      targetName: string
+      targetName: string,
+      scopeType: 'component' | 'route'
     ) {
+      const reasonPlaceholder =
+        scopeType === 'route'
+          ? 'Intentional route-scoped instance'
+          : 'Intentional component-scoped instance';
+
       for (const element of elements) {
         // Direct identifier: providers: [LoggerService]
         if (element.type === TSESTree.AST_NODE_TYPES.Identifier) {
@@ -77,7 +83,7 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
               fix(fixer) {
                 return fixer.replaceText(
                   element,
-                  `provideShadowed(${tokenName}, { reason: 'Intentional component-scoped instance' })`
+                  `provideShadowed(${tokenName}, { reason: '${reasonPlaceholder}' })`
                 );
               },
               suggest: [
@@ -87,7 +93,7 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
                   fix(fixer) {
                     return fixer.replaceText(
                       element,
-                      `provideShadowed(${tokenName}, { reason: 'Intentional component-scoped instance' })`
+                      `provideShadowed(${tokenName}, { reason: '${reasonPlaceholder}' })`
                     );
                   },
                 },
@@ -125,7 +131,7 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
                     fix(fixer) {
                       return fixer.replaceText(
                         element,
-                        `provideShadowed(${tokenName}, { reason: 'Intentional component-scoped instance' })`
+                        `provideShadowed(${tokenName}, { reason: '${reasonPlaceholder}' })`
                       );
                     },
                   },
@@ -150,6 +156,7 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
     }
 
     return {
+      // 1. Check @Component / @Directive decorators
       ClassDeclaration(node) {
         if (!node.decorators) return;
 
@@ -184,7 +191,74 @@ export const noUnintentionalShadowingRule = createRule<[RuleOptions?], 'unintent
             const elements = prop.value.elements.filter(
               (el): el is TSESTree.Expression => el !== null && el.type !== TSESTree.AST_NODE_TYPES.SpreadElement
             );
-            checkProviderElements(elements, className);
+            checkProviderElements(elements, className, 'component');
+          }
+        }
+      },
+
+      // 2. Check Route definitions and route branch objects
+      ObjectExpression(node) {
+        // Skip if this object is the metadata argument of a @Component / @Directive (handled in ClassDeclaration)
+        if (
+          node.parent &&
+          node.parent.type === TSESTree.AST_NODE_TYPES.CallExpression &&
+          node.parent.callee.type === TSESTree.AST_NODE_TYPES.Identifier &&
+          (node.parent.callee.name === 'Component' || node.parent.callee.name === 'Directive')
+        ) {
+          return;
+        }
+
+        // Skip root bootstrapApplication / createApplication objects
+        if (
+          node.parent &&
+          node.parent.type === TSESTree.AST_NODE_TYPES.CallExpression &&
+          node.parent.callee.type === TSESTree.AST_NODE_TYPES.Identifier &&
+          (node.parent.callee.name === 'bootstrapApplication' || node.parent.callee.name === 'createApplication')
+        ) {
+          return;
+        }
+
+        // Check if this object is a Route definition (has path, loadComponent, children, etc.)
+        let isRoute = false;
+        let routePath = '';
+
+        for (const prop of node.properties) {
+          if (
+            prop.type === TSESTree.AST_NODE_TYPES.Property &&
+            prop.key.type === TSESTree.AST_NODE_TYPES.Identifier
+          ) {
+            if (prop.key.name === 'path') {
+              isRoute = true;
+              if (prop.value.type === TSESTree.AST_NODE_TYPES.Literal && typeof prop.value.value === 'string') {
+                routePath = prop.value.value;
+              }
+            } else if (
+              prop.key.name === 'loadComponent' ||
+              prop.key.name === 'loadChildren' ||
+              prop.key.name === 'children' ||
+              prop.key.name === 'canActivate' ||
+              prop.key.name === 'matcher'
+            ) {
+              isRoute = true;
+            }
+          }
+        }
+
+        if (isRoute) {
+          const providersProp = node.properties.find(
+            (p): p is TSESTree.Property =>
+              p.type === TSESTree.AST_NODE_TYPES.Property &&
+              p.key.type === TSESTree.AST_NODE_TYPES.Identifier &&
+              p.key.name === 'providers' &&
+              p.value.type === TSESTree.AST_NODE_TYPES.ArrayExpression
+          );
+
+          if (providersProp && providersProp.value.type === TSESTree.AST_NODE_TYPES.ArrayExpression) {
+            const elements = providersProp.value.elements.filter(
+              (el): el is TSESTree.Expression => el !== null && el.type !== TSESTree.AST_NODE_TYPES.SpreadElement
+            );
+            const targetName = routePath ? `Route('${routePath}')` : 'Route';
+            checkProviderElements(elements, targetName, 'route');
           }
         }
       },

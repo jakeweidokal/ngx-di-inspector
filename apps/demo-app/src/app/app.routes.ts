@@ -1,4 +1,5 @@
 import type { Routes } from '@angular/router';
+import { AuthService } from './services/auth.service.js';
 
 export const routes: Routes = [
   {
@@ -9,6 +10,10 @@ export const routes: Routes = [
   {
     path: 'home',
     loadComponent: () => import('./routes/home/home.component.js').then(m => m.HomeComponent),
+  },
+  {
+    path: 'docs',
+    loadComponent: () => import('./routes/docs/docs.component.js').then(m => m.DocsComponent),
   },
   {
     path: 'profile',

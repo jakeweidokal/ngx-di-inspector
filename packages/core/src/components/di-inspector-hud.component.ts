@@ -2,7 +2,9 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs/operators';
-import { DiInspectorService, type DiInstanceRecord, extractProvidedFilePath } from '@ngx-di-inspector/core';
+import { DiInspectorService } from '../engine/di-interceptor.js';
+import { extractProvidedFilePath } from '../helpers/file-path.js';
+import type { DiInstanceRecord } from '../models/scope.model.js';
 
 @Component({
   selector: 'ngx-di-inspector-hud',
@@ -11,13 +13,14 @@ import { DiInspectorService, type DiInstanceRecord, extractProvidedFilePath } fr
   template: `
     <!-- Floating Trigger Pill (Bottom Right) -->
     <div
-      class="fixed bottom-4 right-4 z-[99999] font-sans antialiased select-none"
-      *ngIf="!inspector.isHudOpen()"
+      class="fixed bottom-4 right-4 z-[99999] font-sans antialiased select-none group"
+      *ngIf="!inspector.isHudOpen() && inspector.isPillVisible()"
     >
-      <button
-        type="button"
-        (click)="inspector.openHud()"
-        class="flex items-center gap-3 px-4 py-2.5 rounded-full shadow-2xl transition-all duration-200 transform hover:scale-105 active:scale-95 border cursor-pointer backdrop-blur-md"
+      <div class="relative flex items-center">
+        <button
+          type="button"
+          (click)="inspector.openHud()"
+          class="flex items-center gap-3 px-4 py-2.5 rounded-full shadow-2xl transition-all duration-200 transform hover:scale-105 active:scale-95 border cursor-pointer backdrop-blur-md"
         [ngClass]="
           inspector.accidentalShadowsCount() > 0
             ? 'bg-rose-950/90 text-rose-200 border-rose-600/60 hover:bg-rose-900 shadow-rose-950/50'
@@ -82,6 +85,17 @@ import { DiInspectorService, type DiInstanceRecord, extractProvidedFilePath } fr
           </span>
         </div>
       </button>
+
+      <!-- Quick Hide Pill Button (Hover) -->
+      <button
+        type="button"
+        (click)="inspector.setFloatingPillVisible(false); $event.stopPropagation()"
+        title="Hide badge (Press Ctrl+Shift+D anytime to re-open)"
+        class="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-2 -left-2 w-5 h-5 rounded-full bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-600 text-slate-400 hover:text-rose-200 flex items-center justify-center text-[10px] shadow-lg cursor-pointer select-none"
+      >
+        ✕
+      </button>
+      </div>
     </div>
 
     <!-- Expanded HUD Drawer / Modal Container -->
@@ -202,6 +216,29 @@ import { DiInspectorService, type DiInstanceRecord, extractProvidedFilePath } fr
                 All Shadows ({{ inspector.shadowInstancesCount() }})
               </button>
             </div>
+
+            <!-- Floating Badge Visibility Toggle (Persisted in localStorage) -->
+            <button
+              type="button"
+              (click)="inspector.toggleFloatingPill()"
+              class="px-2.5 py-1 text-xs rounded-lg border transition-colors flex items-center gap-1.5 cursor-pointer select-none"
+              [ngClass]="
+                inspector.isPillVisible()
+                  ? 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800 hover:text-white'
+                  : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300 hover:bg-slate-900'
+              "
+              [title]="
+                inspector.isPillVisible()
+                  ? 'Floating badge is visible at bottom-right. Click to hide (Persisted locally for this browser).'
+                  : 'Floating badge is hidden. Click to restore (Persisted locally for this browser).'
+              "
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full"
+                [ngClass]="inspector.isPillVisible() ? 'bg-emerald-400' : 'bg-slate-600'"
+              ></span>
+              <span class="font-medium">{{ inspector.isPillVisible() ? 'Badge: On' : 'Badge: Off' }}</span>
+            </button>
 
             <!-- Fullscreen Toggle Button -->
             <button

@@ -8,7 +8,7 @@ export * from './helpers/token-filter.js';
 export * from './helpers/provide-shadowed.js';
 export * from './helpers/scoped-token.js';
 export * from './engine/instance-registry.js';
-export * from './engine/signal-diff.js';
 export * from './engine/scope-evaluator.js';
 export * from './engine/di-interceptor.js';
+export * from './components/di-inspector-hud.component.js';
 export * from './provide-di-inspector.js';

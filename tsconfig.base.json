@@ -20,7 +20,6 @@
     "emitDecoratorMetadata": false,
     "paths": {
       "@ngx-di-inspector/core": ["./packages/core/src/index.ts"],
-      "@ngx-di-inspector/overlay": ["./packages/overlay/src/index.ts"],
       "@ngx-di-inspector/eslint-plugin": ["./packages/eslint-plugin/src/index.ts"]
     }
   }

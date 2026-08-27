@@ -7,7 +7,6 @@ import {
   Injector,
   isDevMode,
   signal,
-  ɵɵdefineInjectable,
   type ProviderToken,
 } from '@angular/core';
 import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from '../helpers/symbols.js';
@@ -32,25 +31,18 @@ let isHookInstalled = false;
   providedIn: 'root',
 })
 export class DiInspectorService {
-  static ɵfac = (t?: any) => new (t || DiInspectorService)();
-  static ɵprov = ɵɵdefineInjectable({
-    token: DiInspectorService,
-    factory: () => new DiInspectorService(),
-    providedIn: 'root',
-  });
-
   private readonly rootEnvInjector = inject(EnvironmentInjector);
   private readonly destroyRef = inject(DestroyRef);
   readonly registry = new InstanceRegistry();
   private evaluator: ScopeEvaluator;
   private config: DiInspectorConfig = {
     enabled: true,
-    trackSignals: true,
     hotkey: 'ctrl+shift+d',
   };
 
   // Reactive State Signals
   readonly isHudOpen = signal<boolean>(false);
+  readonly isPillVisible = signal<boolean>(true);
   readonly selectedToken = signal<string | null>(null);
   readonly filterQuery = signal<string>('');
   readonly filterSeverity = signal<'all' | 'anomalies-only' | 'shadowed-only'>('all');
@@ -149,6 +141,8 @@ export class DiInspectorService {
     this.setupRootNode();
     this.setupHotkeyListener();
     this.initializeHook();
+    this.initPillPreference();
+    this.setupGlobalHelper();
 
     // Initial scan after next microtask
     if (typeof setTimeout !== 'undefined') {
@@ -156,9 +150,58 @@ export class DiInspectorService {
     }
   }
 
+  private initPillPreference(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = localStorage.getItem('ngx-di-inspector:pill-visible');
+        if (stored !== null) {
+          this.isPillVisible.set(stored === 'true');
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  private setupGlobalHelper(): void {
+    if (typeof window !== 'undefined') {
+      (window as any).__ngx_di_inspector = {
+        open: () => this.openHud(),
+        close: () => this.closeHud(),
+        toggle: () => this.toggleHud(),
+        hidePill: () => this.setFloatingPillVisible(false),
+        showPill: () => this.setFloatingPillVisible(true),
+        togglePill: () => this.toggleFloatingPill(),
+        scan: () => this.scanAll(),
+        getService: () => this,
+      };
+    }
+  }
+
   configure(config: DiInspectorConfig): void {
     this.config = { ...this.config, ...config };
     this.evaluator = new ScopeEvaluator(this.config);
+
+    const pillOption =
+      config.floatingPill !== undefined
+        ? config.floatingPill
+        : typeof config.hud === 'object'
+        ? config.hud.floatingPill
+        : undefined;
+
+    if (pillOption !== undefined) {
+      // Only override if not already customized in localStorage
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('ngx-di-inspector:pill-visible') === null) {
+          this.isPillVisible.set(pillOption);
+        }
+      } catch {
+        this.isPillVisible.set(pillOption);
+      }
+    } else if (this.config.hud === false) {
+      this.isPillVisible.set(false);
+    }
+
     this.scanAll();
   }
 
@@ -423,6 +466,21 @@ export class DiInspectorService {
 
   closeHud(): void {
     this.isHudOpen.set(false);
+  }
+
+  setFloatingPillVisible(visible: boolean): void {
+    this.isPillVisible.set(visible);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('ngx-di-inspector:pill-visible', String(visible));
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  toggleFloatingPill(): void {
+    this.setFloatingPillVisible(!this.isPillVisible());
   }
 
   selectToken(tokenName: string | null): void {

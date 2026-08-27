@@ -43,8 +43,23 @@ describe('no-unintentional-shadowing ESLint Rule', () => {
         export class WidgetComponent {}
         `,
       },
+      // Valid Route provider with provideShadowed
+      {
+        code: `
+        export const routes = [
+          {
+            path: 'admin',
+            providers: [
+              provideShadowed(AdminService, { reason: 'Route scoped admin service' })
+            ],
+            loadComponent: () => import('./admin')
+          }
+        ];
+        `,
+      },
     ],
     invalid: [
+      // Component accidental shadow
       {
         code: `
         @Component({
@@ -81,6 +96,51 @@ describe('no-unintentional-shadowing ESLint Rule', () => {
           providers: [provideShadowed(AuthService, { reason: 'Intentional component-scoped instance' })]
         })
         export class ProfileComponent {}
+        `,
+      },
+      // Route accidental shadow
+      {
+        code: `
+        export const routes = [
+          {
+            path: 'admin',
+            providers: [AdminAuthService],
+            loadComponent: () => import('./admin')
+          }
+        ];
+        `,
+        errors: [
+          {
+            messageId: 'unintentionalShadow',
+            data: {
+              token: 'AdminAuthService',
+              target: "Route('admin')",
+            },
+            suggestions: [
+              {
+                messageId: 'suggestProvideShadowed',
+                data: { token: 'AdminAuthService' },
+                output: `
+        export const routes = [
+          {
+            path: 'admin',
+            providers: [provideShadowed(AdminAuthService, { reason: 'Intentional route-scoped instance' })],
+            loadComponent: () => import('./admin')
+          }
+        ];
+        `,
+              },
+            ],
+          },
+        ],
+        output: `
+        export const routes = [
+          {
+            path: 'admin',
+            providers: [provideShadowed(AdminAuthService, { reason: 'Intentional route-scoped instance' })],
+            loadComponent: () => import('./admin')
+          }
+        ];
         `,
       },
     ],

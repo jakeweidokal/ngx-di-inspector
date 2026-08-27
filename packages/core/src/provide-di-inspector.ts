@@ -1,5 +1,8 @@
 import {
+  ApplicationRef,
+  createComponent,
   ENVIRONMENT_INITIALIZER,
+  EnvironmentInjector,
   inject,
   isDevMode,
   makeEnvironmentProviders,
@@ -8,13 +11,18 @@ import {
 import { DiInspectorService } from './engine/di-interceptor.js';
 import type { DiInspectorConfig } from './models/scope.model.js';
 
+declare const ngDevMode: boolean | undefined;
+
 /**
  * Configures and initializes the Angular DI Scope & Runtime Provider Inspector.
  *
- * In development mode (`isDevMode()`), this activates runtime DI interception,
- * instance telemetry tracking, and anomaly evaluation.
+ * - **In development mode (`isDevMode()`)**:
+ *   Activates runtime DI interception, instance telemetry tracking, anomaly evaluation,
+ *   and dynamically auto-mounts the HUD overlay (split into a separate lazy chunk).
  *
- * In production builds, this resolves to an empty provider array, guaranteeing zero overhead.
+ * - **In production builds (`!isDevMode()`)**:
+ *   Resolves to an empty provider array with compile-time dead code elimination,
+ *   guaranteeing **0 bytes** added to your main production bundle.
  *
  * @example
  * ```typescript
@@ -24,19 +32,16 @@ import type { DiInspectorConfig } from './models/scope.model.js';
  *     provideRouter(routes),
  *     provideDiInspector({
  *       hotkey: 'ctrl+shift+d',
- *       trackSignals: true
+ *       floatingPill: true,
  *     })
  *   ]
  * };
  * ```
  */
 export function provideDiInspector(config?: DiInspectorConfig): EnvironmentProviders {
-  try {
-    if (typeof isDevMode === 'function' && !isDevMode()) {
-      return makeEnvironmentProviders([]);
-    }
-  } catch {
-    // In testing or non-Angular environment, continue
+  // Compile-time & runtime dead code elimination for production builds
+  if ((typeof ngDevMode !== 'undefined' && !ngDevMode) || (typeof isDevMode === 'function' && !isDevMode())) {
+    return makeEnvironmentProviders([]);
   }
 
   return makeEnvironmentProviders([
@@ -46,10 +51,39 @@ export function provideDiInspector(config?: DiInspectorConfig): EnvironmentProvi
       multi: true,
       useFactory: () => {
         const inspector = inject(DiInspectorService);
+        const appRef = inject(ApplicationRef, { optional: true });
+        const envInj = inject(EnvironmentInjector);
+
         return () => {
           inspector.initializeHook();
           if (config) {
             inspector.configure(config);
+          }
+
+          // Dynamically auto-mount HUD overlay if enabled (enabled by default in dev mode)
+          const hudConfig = config?.hud;
+          const isHudEnabled = hudConfig !== false && (typeof hudConfig !== 'object' || hudConfig.enabled !== false);
+          const autoAttach = typeof hudConfig === 'object' ? hudConfig.autoAttach !== false : true;
+
+          if (isHudEnabled && autoAttach && typeof document !== 'undefined' && appRef) {
+            import('./components/di-inspector-hud.component.js')
+              .then(mod => {
+                const HudComp = mod?.DiInspectorHudComponent;
+                if (HudComp && !document.getElementById('ngx-di-inspector-host')) {
+                  const hostEl = document.createElement('div');
+                  hostEl.id = 'ngx-di-inspector-host';
+                  document.body.appendChild(hostEl);
+
+                  const compRef = createComponent(HudComp, {
+                    environmentInjector: envInj,
+                    hostElement: hostEl,
+                  });
+                  appRef.attachView(compRef.hostView);
+                }
+              })
+              .catch(err => {
+                console.warn('[@ngx-di-inspector] Could not auto-mount HUD overlay:', err);
+              });
           }
         };
       },

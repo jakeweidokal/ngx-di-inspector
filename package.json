@@ -4,10 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "pnpm --filter demo-app dev",
+    "start": "pnpm --filter demo-app dev",
+    "start:prod": "pnpm --filter demo-app start:prod",
+    "preview": "pnpm --filter demo-app preview",
     "build": "pnpm -r build",
+    "build:dev": "pnpm --filter demo-app build:dev",
     "test": "pnpm -r test",
-    "lint": "pnpm -r --if-present lint",
-    "start": "pnpm --filter demo-app start"
+    "lint": "pnpm -r --if-present lint"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

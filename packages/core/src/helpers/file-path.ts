@@ -17,7 +17,6 @@ export function extractProvidedFilePath(
       if (
         line.startsWith('Error') ||
         line.includes('/packages/core/') ||
-        line.includes('/packages/overlay/') ||
         line.includes('di-interceptor.') ||
         line.includes('instance-registry.') ||
         line.includes('@ngx-di-inspector/') ||

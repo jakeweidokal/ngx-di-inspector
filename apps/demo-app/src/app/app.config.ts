@@ -13,10 +13,10 @@ export const appConfig: ApplicationConfig = {
       withExperimentalAutoCleanupInjectors()
     ),
     provideHttpClient(),
-    // Activate the DI Scope & Provider Inspector in development mode:
+    // Unified DI Scope & Runtime Inspector with dynamic HUD auto-mount (0 bytes in production):
     provideDiInspector({
-      trackSignals: true,
       hotkey: 'ctrl+shift+d',
+      floatingPill: true,
     }),
   ],
 };

@@ -1,10 +1,39 @@
 {
   "name": "@ngx-di-inspector/core",
   "version": "0.1.0",
+  "description": "Runtime dependency injection telemetry, Dev HUD overlay, provideShadowed() helper, and accidental shadow detection engine for Angular 18+",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "license": "MIT",
+  "author": "Jake Weidokal",
+  "homepage": "https://github.com/jakeweidokal/ngx-di-inspector#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jakeweidokal/ngx-di-inspector.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/jakeweidokal/ngx-di-inspector/issues"
+  },
+  "keywords": [
+    "angular",
+    "dependency-injection",
+    "di",
+    "devtools",
+    "overlay",
+    "hud",
+    "telemetry",
+    "shadowing"
+  ],
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -13,13 +42,18 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@angular/core": ">=18.0.0"
+    "@angular/common": ">=18.0.0",
+    "@angular/core": ">=18.0.0",
+    "@angular/router": ">=18.0.0"
   },
   "devDependencies": {
+    "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
+    "@angular/router": "^22.0.0",
     "rxjs": "^7.8.1",
     "typescript": "~6.0.3",
     "vitest": "^2.1.8"
