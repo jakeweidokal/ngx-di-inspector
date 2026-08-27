@@ -7,6 +7,7 @@ import {
   Injector,
   isDevMode,
   signal,
+  ɵɵdefineInjectable,
   type ProviderToken,
 } from '@angular/core';
 import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from '../helpers/symbols.js';
@@ -28,6 +29,13 @@ let isHookInstalled = false;
   providedIn: 'root',
 })
 export class DiInspectorService {
+  static ɵfac = (t?: any) => new (t || DiInspectorService)();
+  static ɵprov = ɵɵdefineInjectable({
+    token: DiInspectorService,
+    factory: () => new DiInspectorService(),
+    providedIn: 'root',
+  });
+
   private readonly rootEnvInjector = inject(EnvironmentInjector);
   private readonly destroyRef = inject(DestroyRef);
   readonly registry = new InstanceRegistry();
