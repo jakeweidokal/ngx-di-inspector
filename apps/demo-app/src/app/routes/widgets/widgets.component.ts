@@ -69,6 +69,22 @@ import { LoggerService } from '../../services/logger.service.js';
           </div>
         </div>
       </div>
+
+      <!-- ESLint Static Analysis Demonstration -->
+      <div class="p-6 rounded-2xl bg-emerald-950/20 border border-emerald-800/50 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              ESLint Check: Clean
+            </span>
+            <span class="text-xs font-mono text-emerald-200">&#64;ngx-di-inspector/no-unintentional-shadowing</span>
+          </div>
+          <span class="text-[11px] font-mono text-emerald-400">0 Warnings / 0 Errors</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Because this provider is wrapped in <code class="px-1.5 py-0.5 rounded bg-emerald-950 font-mono text-emerald-300 border border-emerald-800">provideShadowed()</code>, the ESLint rule recognizes it as a declared, documented intentional scope and produces no warnings.
+        </p>
+      </div>
     </div>
   `,
 })

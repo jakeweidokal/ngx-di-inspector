@@ -101,6 +101,23 @@ import { AuthService } from '../../services/auth.service.js';
           </div>
         </div>
       </div>
+
+      <!-- ESLint Static Analysis Demonstration -->
+      <div class="p-6 rounded-2xl bg-amber-950/20 border border-amber-800/50 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              ESLint Warning Demo
+            </span>
+            <span class="text-xs font-mono text-amber-200">&#64;ngx-di-inspector/no-unintentional-shadowing</span>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400">Severity: 'warn' (builds pass)</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Static analysis flags this accidental provider at development time before the code ever reaches production. Running <code class="px-1.5 py-0.5 rounded bg-slate-900 font-mono text-amber-300 border border-slate-800">pnpm --filter demo-app lint</code> reports:
+        </p>
+        <pre class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto whitespace-pre-wrap">15:15  warning  "AuthService" is an application singleton. Providing it directly in ProfileComponent.providers creates an accidental child shadow. If intentional, wrap with provideShadowed(AuthService, &#123; reason: "..." &#125;) or remove it  &#64;ngx-di-inspector/no-unintentional-shadowing</pre>
+      </div>
     </div>
   `,
 })

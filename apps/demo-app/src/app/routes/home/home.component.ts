@@ -95,6 +95,49 @@ import { LoggerService } from '../../services/logger.service.js';
           </div>
         </div>
       </div>
+
+      <!-- ESLint Static Analysis Info Card -->
+      <div class="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/30 to-slate-900 border border-indigo-900/40 space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-white">Static Analysis & ESLint Rules</h3>
+              <p class="text-xs text-slate-400">&#64;ngx-di-inspector/eslint-plugin</p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 text-xs font-mono font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            Rules Configured: 'warn'
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-300 leading-relaxed">
+          The inspector includes a dedicated ESLint plugin providing static lint rules to detect accidental provider shadows before runtime. In this demo app, rules are set to <code class="text-amber-300 font-mono">'warn'</code> so you can run builds seamlessly while seeing actionable warnings.
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+            <span class="text-rose-400 font-semibold font-mono">1. Accidental Provider Detection</span>
+            <p class="text-slate-400 text-[11px]">
+              Flags components declaring <code class="text-rose-300 font-mono">providers: [RootService]</code> directly without intentional wrapping.
+            </p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+            <span class="text-emerald-400 font-semibold font-mono">2. provideShadowed() Recognition</span>
+            <p class="text-slate-400 text-[11px]">
+              Recognizes documented feature overrides and suppresses false-alarm linter warnings automatically.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-xs">
+          <span class="text-slate-400">Run in terminal: <code class="text-indigo-300 font-mono bg-slate-950 px-2 py-1 rounded border border-slate-800">pnpm --filter demo-app lint</code></span>
+        </div>
+      </div>
     </div>
   `,
 })

@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs/operators';
-import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/core';
+import { DiInspectorService, type DiInstanceRecord, extractProvidedFilePath } from '@ngx-di-inspector/core';
 
 @Component({
   selector: 'ngx-di-inspector-hud',
@@ -84,135 +84,180 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
       </button>
     </div>
 
-    <!-- Expanded HUD Drawer -->
+    <!-- Expanded HUD Drawer / Modal Container -->
     <div
       *ngIf="inspector.isHudOpen()"
-      class="fixed inset-x-4 bottom-4 top-16 md:top-24 z-[99999] bg-slate-950/95 text-slate-100 rounded-2xl shadow-2xl border border-slate-800 backdrop-blur-xl flex flex-col font-sans antialiased overflow-hidden"
+      class="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-6 bg-slate-950/60 backdrop-blur-sm font-sans antialiased select-none"
+      (click)="onBackdropClick($event)"
     >
-      <!-- Top Navigation & Header Bar -->
       <div
-        class="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-800 bg-slate-900/60"
+        class="bg-slate-950/95 text-slate-100 rounded-2xl shadow-2xl border border-slate-800 backdrop-blur-xl flex flex-col overflow-hidden select-text transition-all duration-200"
+        [ngClass]="
+          isFullScreen()
+            ? 'fixed inset-3 md:inset-4'
+            : 'relative w-full max-w-5xl h-[620px] max-h-[88vh]'
+        "
+        (click)="$event.stopPropagation()"
       >
-        <div class="flex items-center gap-3">
-          <div
-            class="p-2 rounded-lg"
-            [ngClass]="
-              inspector.accidentalShadowsCount() > 0
-                ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                : inspector.intentionalShadowsCount() > 0
-                ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
-                : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-            "
-          >
-            <svg
-              class="w-5 h-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
+        <!-- Top Navigation & Header Bar -->
+        <div
+          class="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-800 bg-slate-900/60"
+        >
+          <div class="flex items-center gap-3">
+            <div
+              class="p-2 rounded-lg"
+              [ngClass]="
+                inspector.accidentalShadowsCount() > 0
+                  ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                  : inspector.intentionalShadowsCount() > 0
+                  ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+              "
             >
-              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-              <polyline points="2 17 12 22 22 17"></polyline>
-              <polyline points="2 12 12 17 22 12"></polyline>
-            </svg>
-          </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-bold tracking-tight text-white">Angular DI Inspector</h2>
-              <span class="px-2 py-0.5 text-[10px] uppercase font-mono tracking-wider rounded bg-slate-800 text-slate-400">
-                Dev Tool
-              </span>
+              <svg
+                class="w-5 h-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                <polyline points="2 17 12 22 22 17"></polyline>
+                <polyline points="2 12 12 17 22 12"></polyline>
+              </svg>
             </div>
-            <p class="text-xs text-slate-400">
-              Runtime Provider Scopes & Shadow Instance Detection
-            </p>
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-base font-bold tracking-tight text-white">Angular DI Inspector</h2>
+                <span class="px-2 py-0.5 text-[10px] uppercase font-mono tracking-wider rounded bg-slate-800 text-slate-400">
+                  Dev Tool
+                </span>
+              </div>
+              <p class="text-xs text-slate-400">
+                Runtime Provider Scopes & Shadow Instance Detection
+              </p>
+            </div>
+          </div>
+
+          <!-- Filter & Search Controls -->
+          <div class="flex items-center gap-3 flex-1 max-w-xl justify-end">
+            <div class="relative w-full max-w-xs">
+              <input
+                type="text"
+                [value]="inspector.filterQuery()"
+                (input)="updateFilter($event)"
+                placeholder="Filter tokens..."
+                class="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              />
+              <svg
+                class="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </div>
+
+            <!-- Severity Filter Tabs -->
+            <div class="flex p-0.5 bg-slate-900 rounded-lg border border-slate-800 text-xs">
+              <button
+                type="button"
+                (click)="inspector.filterSeverity.set('all')"
+                class="px-2.5 py-1 rounded-md transition-all font-medium"
+                [ngClass]="
+                  inspector.filterSeverity() === 'all'
+                    ? 'bg-slate-800 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                "
+              >
+                All ({{ inspector.totalTokensCount() }})
+              </button>
+              <button
+                type="button"
+                (click)="inspector.filterSeverity.set('anomalies-only')"
+                class="px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5"
+                [ngClass]="
+                  inspector.filterSeverity() === 'anomalies-only'
+                    ? 'bg-rose-950 text-rose-200 border border-rose-800/60 shadow-sm'
+                    : 'text-rose-400/80 hover:text-rose-300'
+                "
+              >
+                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                Accidental ({{ inspector.accidentalShadowsCount() }})
+              </button>
+              <button
+                type="button"
+                (click)="inspector.filterSeverity.set('shadowed-only')"
+                class="px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5"
+                [ngClass]="
+                  inspector.filterSeverity() === 'shadowed-only'
+                    ? 'bg-indigo-950 text-indigo-200 border border-indigo-800/60 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                "
+              >
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                All Shadows ({{ inspector.shadowInstancesCount() }})
+              </button>
+            </div>
+
+            <!-- Fullscreen Toggle Button -->
+            <button
+              type="button"
+              (click)="toggleFullScreen()"
+              class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              [title]="isFullScreen() ? 'Restore window size' : 'Expand to full screen'"
+            >
+              <svg
+                *ngIf="!isFullScreen()"
+                class="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+              <svg
+                *ngIf="isFullScreen()"
+                class="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="4 14 10 14 10 20"></polyline>
+                <polyline points="20 10 14 10 14 4"></polyline>
+                <line x1="14" y1="10" x2="21" y2="3"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+            </button>
+
+            <!-- Close Button -->
+            <button
+              type="button"
+              (click)="inspector.closeHud()"
+              class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Close (or press Ctrl+Shift+D)"
+            >
+              <svg
+                class="w-5 h-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
           </div>
         </div>
-
-        <!-- Filter & Search Controls -->
-        <div class="flex items-center gap-3 flex-1 max-w-xl justify-end">
-          <div class="relative w-full max-w-xs">
-            <input
-              type="text"
-              [value]="inspector.filterQuery()"
-              (input)="updateFilter($event)"
-              placeholder="Filter tokens..."
-              class="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-            />
-            <svg
-              class="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </div>
-
-          <!-- Severity Filter Tabs -->
-          <div class="flex p-0.5 bg-slate-900 rounded-lg border border-slate-800 text-xs">
-            <button
-              type="button"
-              (click)="inspector.filterSeverity.set('all')"
-              class="px-2.5 py-1 rounded-md transition-all font-medium"
-              [ngClass]="
-                inspector.filterSeverity() === 'all'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              "
-            >
-              All ({{ inspector.totalTokensCount() }})
-            </button>
-            <button
-              type="button"
-              (click)="inspector.filterSeverity.set('anomalies-only')"
-              class="px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5"
-              [ngClass]="
-                inspector.filterSeverity() === 'anomalies-only'
-                  ? 'bg-rose-950 text-rose-200 border border-rose-800/60 shadow-sm'
-                  : 'text-rose-400/80 hover:text-rose-300'
-              "
-            >
-              <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-              Accidental ({{ inspector.accidentalShadowsCount() }})
-            </button>
-            <button
-              type="button"
-              (click)="inspector.filterSeverity.set('shadowed-only')"
-              class="px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5"
-              [ngClass]="
-                inspector.filterSeverity() === 'shadowed-only'
-                  ? 'bg-indigo-950 text-indigo-200 border border-indigo-800/60 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              "
-            >
-              <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-              All Shadows ({{ inspector.shadowInstancesCount() }})
-            </button>
-          </div>
-
-          <!-- Close Button -->
-          <button
-            type="button"
-            (click)="inspector.closeHud()"
-            class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-            title="Close (or press Ctrl+Shift+D)"
-          >
-            <svg
-              class="w-5 h-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
-      </div>
 
       <!-- Main Body: Split View -->
       <div class="flex-1 flex overflow-hidden">
@@ -307,37 +352,20 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
           <div *ngIf="inspector.selectedToken()" class="space-y-6">
             <!-- Token Header Summary -->
             <div class="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <div>
-                <div class="flex items-center gap-2.5">
-                  <h3 class="text-base font-mono font-bold text-white">{{ inspector.selectedToken() }}</h3>
-                  <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    {{ inspector.selectedTokenInstances().length }} Active Instance{{ inspector.selectedTokenInstances().length > 1 ? 's' : '' }}
-                  </span>
-                </div>
-                <p class="text-xs text-slate-400 mt-1">
-                  Scope Policy: <span class="font-mono text-slate-300">{{ getScopePolicy(inspector.selectedToken()!) }}</span>
-                </p>
+              <div class="flex items-center gap-2.5">
+                <h3 class="text-base font-mono font-bold text-white">{{ inspector.selectedToken() }}</h3>
+                <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  {{ inspector.selectedTokenInstances().length }} Active Instance{{ inspector.selectedTokenInstances().length > 1 ? 's' : '' }}
+                </span>
               </div>
-
-              <!-- Quick Fix / Action Button -->
-              <div *ngIf="inspector.selectedTokenAnomalies().length > 0">
-                <button
-                  type="button"
-                  (click)="copyQuickFix()"
-                  class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center gap-1.5 shadow-md shadow-indigo-950 cursor-pointer"
-                >
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                  <span>{{ copiedSnippet() ? 'Copied to Clipboard!' : 'Copy provideShadowed() Snippet' }}</span>
-                </button>
+              <div class="text-xs text-slate-400">
+                Scope Policy: <span class="font-mono text-slate-300">{{ getScopePolicy(inspector.selectedToken()!) }}</span>
               </div>
             </div>
 
             <!-- Accidental Shadow Alert Card (if present) -->
             <div
-              *ngFor="let anomaly of inspector.selectedTokenAnomalies()"
+              *ngFor="let anomaly of inspector.selectedTokenAnomalies(); let aIdx = index"
               class="p-4 rounded-xl border space-y-3"
               [ngClass]="
                 anomaly.severity === 'error'
@@ -346,21 +374,60 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               "
             >
               <div class="flex items-start gap-3">
-                <div class="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 mt-0.5">
+                <div class="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 mt-0.5 flex-shrink-0">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="10"></circle>
                     <line x1="12" y1="8" x2="12" y2="12"></line>
                     <line x1="12" y1="16" x2="12.01" y2="16"></line>
                   </svg>
                 </div>
-                <div class="flex-1">
-                  <h4 class="text-sm font-bold">{{ anomaly.title }}</h4>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center justify-between gap-3 flex-wrap">
+                    <h4 class="text-sm font-bold">{{ anomaly.title }}</h4>
+                    <!-- Expandable Drawer Toggle -->
+                    <button
+                      *ngIf="anomaly.fixSuggestion"
+                      type="button"
+                      (click)="toggleFix(anomaly.id || (anomaly.title + aIdx))"
+                      class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80 transition-all flex items-center gap-1.5 cursor-pointer select-none"
+                    >
+                      <svg
+                        class="w-3.5 h-3.5 transition-transform duration-200"
+                        [ngClass]="isFixExpanded(anomaly.id || (anomaly.title + aIdx)) ? 'rotate-180 text-indigo-400' : 'text-slate-400'"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                      </svg>
+                      <span>{{ isFixExpanded(anomaly.id || (anomaly.title + aIdx)) ? 'Hide Fix Details' : 'How to Fix' }}</span>
+                    </button>
+                  </div>
                   <p class="text-xs mt-1 text-slate-300 leading-relaxed">{{ anomaly.message }}</p>
 
-                  <div *ngIf="anomaly.fixSuggestion" class="mt-3 p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-                    <p class="text-xs font-semibold text-emerald-400 mb-1">Recommended Fix:</p>
-                    <p class="text-xs text-slate-300">{{ anomaly.fixSuggestion.summary }}</p>
-                    <pre *ngIf="anomaly.fixSuggestion.codeSnippet" class="mt-2 p-2 rounded bg-slate-900 text-[11px] font-mono text-indigo-300 overflow-x-auto border border-slate-800">{{ anomaly.fixSuggestion.codeSnippet }}</pre>
+                  <!-- Expandable Drawer for Recommended Fix -->
+                  <div
+                    *ngIf="anomaly.fixSuggestion && isFixExpanded(anomaly.id || (anomaly.title + aIdx))"
+                    class="mt-3 p-3.5 rounded-lg bg-slate-950/90 border border-slate-800 space-y-2.5 transition-all"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-xs font-semibold text-emerald-400">Recommended Fix:</p>
+                      <button
+                        *ngIf="anomaly.fixSuggestion.codeSnippet"
+                        type="button"
+                        (click)="copySnippet(anomaly.fixSuggestion.codeSnippet)"
+                        class="px-2.5 py-1 text-[11px] font-medium rounded bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>{{ copiedSnippet() ? 'Copied to Clipboard!' : 'Copy Fix Snippet' }}</span>
+                      </button>
+                    </div>
+                    <p class="text-xs text-slate-300 leading-relaxed">{{ anomaly.fixSuggestion.summary }}</p>
+                    <pre *ngIf="anomaly.fixSuggestion.codeSnippet" class="p-2.5 rounded-lg bg-slate-900 text-[11px] font-mono text-indigo-300 overflow-x-auto border border-slate-800 leading-normal select-all">{{ anomaly.fixSuggestion.codeSnippet }}</pre>
                   </div>
                 </div>
               </div>
@@ -382,13 +449,13 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               </p>
             </div>
 
-            <!-- Where & When: Side-by-Side Instances Cards -->
+            <!-- Active Instances Section -->
             <div class="space-y-3">
               <div class="flex items-center justify-between">
                 <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Active Instances ({{ inspector.selectedTokenInstances().length }})
                 </h4>
-                <span class="text-[11px] text-slate-500">Showing where and when each instance was created</span>
+                <span class="text-[11px] text-slate-500">Instance locations & scopes</span>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -425,38 +492,36 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
                         }}
                       </span>
                     </div>
-                    <span class="text-[10px] font-mono text-slate-500">{{ inst.id }}</span>
                   </div>
 
-                  <!-- Where & When Details -->
-                  <div class="space-y-2 text-xs">
-                    <div class="flex justify-between items-center">
-                      <span class="text-slate-400">Where (Injector):</span>
-                      <span class="font-mono text-slate-200">{{ inst.injectorName }}</span>
+                  <!-- Clean Details: File Path & Scope -->
+                  <div class="space-y-2.5 text-xs">
+                    <!-- File Path where token is provided -->
+                    <div class="space-y-1">
+                      <span class="text-[11px] text-slate-400 font-medium flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
+                          <polyline points="13 2 13 9 20 9"></polyline>
+                        </svg>
+                        Provided in:
+                      </span>
+                      <div class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-2">
+                        <span class="font-mono text-xs text-indigo-300 font-medium truncate select-all" [title]="getProvidedFilePath(inst)">
+                          {{ getProvidedFilePath(inst) }}
+                        </span>
+                      </div>
                     </div>
-                    <div *ngIf="inst.hostComponent" class="flex justify-between items-center">
-                      <span class="text-slate-400">Where (Host Component):</span>
-                      <span class="font-mono text-indigo-300 font-semibold">{{ inst.hostComponent }}</span>
-                    </div>
-                    <div *ngIf="inst.hostElementTag" class="flex justify-between items-center">
-                      <span class="text-slate-400">Where (DOM Element):</span>
-                      <span class="font-mono text-slate-300">&lt;{{ inst.hostElementTag }}&gt;</span>
-                    </div>
-                    <div class="flex justify-between items-center">
-                      <span class="text-slate-400">When (Instantiated):</span>
-                      <span class="font-mono text-slate-300">{{ formatTimestamp(inst.instantiationTimestamp) }}</span>
-                    </div>
-                    <div *ngIf="inst.shadowReason" class="flex justify-between items-start pt-1">
-                      <span class="text-slate-400">Shadow Reason:</span>
-                      <span class="text-indigo-300 italic font-medium max-w-[60%] text-right">"{{ inst.shadowReason }}"</span>
-                    </div>
-                  </div>
 
-                  <!-- Consumers -->
-                  <div *ngIf="inst.consumers.size > 0" class="pt-2 border-t border-slate-800/60">
-                    <div class="flex items-center gap-2">
-                      <span class="text-[11px] text-slate-400">Consumers:</span>
-                      <div class="flex flex-wrap gap-1">
+                    <!-- Scope / Injector -->
+                    <div class="flex justify-between items-center pt-1 border-t border-slate-800/40">
+                      <span class="text-slate-400 text-[11px]">Scope:</span>
+                      <span class="font-mono text-xs text-slate-200 font-medium">{{ inst.hostComponent || inst.injectorName }}</span>
+                    </div>
+
+                    <!-- Consumers -->
+                    <div *ngIf="inst.consumers.size > 0" class="flex justify-between items-center pt-1 border-t border-slate-800/40">
+                      <span class="text-slate-400 text-[11px]">Consumers:</span>
+                      <div class="flex flex-wrap gap-1 justify-end max-w-[65%]">
                         <span
                           *ngFor="let c of getConsumersList(inst)"
                           class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300"
@@ -465,12 +530,12 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
                         </span>
                       </div>
                     </div>
-                  </div>
 
-                  <!-- Call Stack Trace -->
-                  <div *ngIf="inst.instantiationStackTrace" class="pt-2 border-t border-slate-800/60">
-                    <p class="text-[11px] font-semibold text-slate-400 mb-1">Instantiation Site:</p>
-                    <pre class="p-2 rounded bg-slate-950 text-[10px] font-mono text-slate-400 overflow-x-auto whitespace-pre-wrap leading-tight">{{ inst.instantiationStackTrace }}</pre>
+                    <!-- Shadow Reason (if any) -->
+                    <div *ngIf="inst.shadowReason" class="pt-1.5 border-t border-slate-800/40 flex justify-between items-start gap-2">
+                      <span class="text-slate-400 text-[11px]">Reason:</span>
+                      <span class="text-indigo-300 italic text-[11px] font-medium text-right max-w-[70%]">"{{ inst.shadowReason }}"</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -526,6 +591,17 @@ export class DiInspectorHudComponent implements OnInit {
   readonly inspector = inject(DiInspectorService);
   private readonly router = inject(Router, { optional: true });
   readonly copiedSnippet = signal(false);
+  readonly isFullScreen = signal(false);
+
+  toggleFullScreen(): void {
+    this.isFullScreen.update(v => !v);
+  }
+
+  onBackdropClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) {
+      this.inspector.closeHud();
+    }
+  }
 
   ngOnInit(): void {
     this.inspector.scanAll();
@@ -571,6 +647,17 @@ export class DiInspectorHudComponent implements OnInit {
     return records[0]?.scopePolicy || 'root-singleton';
   }
 
+  getProvidedFilePath(inst: DiInstanceRecord): string {
+    if (inst.filePath) {
+      return inst.filePath;
+    }
+    return extractProvidedFilePath(
+      inst.instantiationStackTrace,
+      inst.hostComponent,
+      inst.injectorType
+    );
+  }
+
   getConsumersList(inst: DiInstanceRecord): string[] {
     return Array.from(inst.consumers);
   }
@@ -589,16 +676,36 @@ export class DiInspectorHudComponent implements OnInit {
     this.inspector.filterQuery.set(val);
   }
 
-  copyQuickFix(): void {
-    const token = this.inspector.selectedToken();
-    if (!token) return;
+  readonly expandedFixes = signal<Set<string>>(new Set());
 
-    const snippet = `provideShadowed(${token}, {\n  reason: 'Document why this component requires an isolated instance'\n})`;
+  toggleFix(anomalyId: string): void {
+    const current = new Set(this.expandedFixes());
+    if (current.has(anomalyId)) {
+      current.delete(anomalyId);
+    } else {
+      current.add(anomalyId);
+    }
+    this.expandedFixes.set(current);
+  }
 
+  isFixExpanded(anomalyId: string): boolean {
+    return this.expandedFixes().has(anomalyId);
+  }
+
+  copySnippet(snippet?: string): void {
+    if (!snippet) return;
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(snippet);
       this.copiedSnippet.set(true);
       setTimeout(() => this.copiedSnippet.set(false), 2000);
     }
+  }
+
+  copyQuickFix(): void {
+    const token = this.inspector.selectedToken();
+    if (!token) return;
+
+    const snippet = `provideShadowed(${token}, {\n  reason: 'Document why this component requires an isolated instance'\n})`;
+    this.copySnippet(snippet);
   }
 }

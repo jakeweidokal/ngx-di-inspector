@@ -3,6 +3,7 @@
 export * from './models/scope.model.js';
 export * from './models/anomaly.model.js';
 export * from './helpers/symbols.js';
+export * from './helpers/file-path.js';
 export * from './helpers/token-filter.js';
 export * from './helpers/provide-shadowed.js';
 export * from './helpers/scoped-token.js';

@@ -3,6 +3,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DiInspectorHudComponent } from '@ngx-di-inspector/overlay';
 import { AuthService } from './services/auth.service.js';
+import { LoggerService } from './services/logger.service.js';
 
 @Component({
   selector: 'app-root',
@@ -84,4 +85,5 @@ import { AuthService } from './services/auth.service.js';
 })
 export class AppComponent {
   readonly auth = inject(AuthService);
+  readonly logger = inject(LoggerService);
 }

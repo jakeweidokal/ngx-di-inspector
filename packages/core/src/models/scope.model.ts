@@ -52,6 +52,7 @@ export interface DiInstanceRecord {
   hostComponent?: string;
   instantiationTimestamp: number;
   instantiationStackTrace: string;
+  filePath?: string;
   isIntentionalShadow: boolean;
   shadowReason?: string;
   scopePolicy: DiScopePolicy;

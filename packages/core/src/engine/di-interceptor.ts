@@ -11,6 +11,7 @@ import {
   type ProviderToken,
 } from '@angular/core';
 import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from '../helpers/symbols.js';
+import { extractProvidedFilePath } from '../helpers/file-path.js';
 import { getIntentionalShadow } from '../helpers/provide-shadowed.js';
 import { isInternalFrameworkToken } from '../helpers/token-filter.js';
 import type { DiAnomalyReport } from '../models/anomaly.model.js';
@@ -289,6 +290,7 @@ export class DiInspectorService {
       .slice(2, 6)
       .map(s => s.trim())
       .join('\n');
+    const filePath = extractProvidedFilePath(stack, hostComponent, injectorType);
 
     const consumers = new Set<string>();
     if (hostComponent) {
@@ -307,6 +309,7 @@ export class DiInspectorService {
       hostComponent,
       instantiationTimestamp: Date.now(),
       instantiationStackTrace: cleanStack,
+      filePath,
       isIntentionalShadow: !!shadowMeta?.intentional,
       shadowReason: shadowMeta?.reason,
       scopePolicy,
@@ -341,6 +344,29 @@ export class DiInspectorService {
           } catch {}
           return originalOnDestroy.apply(this, args);
         };
+      }
+
+      // If this is a child instance of a root-singleton token and no root instance exists in registry yet,
+      // resolve root singleton from rootEnvInjector so both instances are visible and inspectable.
+      if (scopePolicy === 'root-singleton' || token?.ɵprov?.providedIn === 'root') {
+        const existing = this.registry.getRecordsForToken(tokenName);
+        const hasRoot = existing.some(r => r.injectorType === 'root-environment');
+        if (!hasRoot && this.rootEnvInjector && typeof (this.rootEnvInjector as any).get === 'function') {
+          try {
+            const rootInst = (this.rootEnvInjector as any).get(token, null, { optional: true });
+            if (
+              rootInst &&
+              typeof rootInst === 'object' &&
+              !Array.isArray(rootInst) &&
+              rootInst !== instance &&
+              !isInternalFrameworkToken(token, tokenName, rootInst)
+            ) {
+              this.handleResolution(this.rootEnvInjector, token, rootInst);
+            }
+          } catch {
+            // Ignore
+          }
+        }
       }
     }
 
