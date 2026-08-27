@@ -46,6 +46,7 @@ export interface DiInstanceRecord {
   injectorId: string;
   injectorType: 'root-environment' | 'route-environment' | 'element-node' | 'platform' | 'unknown';
   injectorName: string;
+  injectorRef?: any;
   hostElementTag?: string;
   hostElementId?: string;
   hostComponent?: string;

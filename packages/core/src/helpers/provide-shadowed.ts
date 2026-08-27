@@ -32,6 +32,25 @@ export type ShadowedProviderOptions<T> =
   | ShadowedFactoryOptions<T>
   | ShadowedExistingOptions<T>;
 
+const intentionalShadowTokenMap = new Map<any, IntentionalShadowMetadata>();
+
+export function registerIntentionalShadow(token: any, meta: IntentionalShadowMetadata): void {
+  intentionalShadowTokenMap.set(token, meta);
+}
+
+export function getIntentionalShadow(token: any, instance?: any): IntentionalShadowMetadata | undefined {
+  if (instance && typeof instance === 'object' && (instance as any)[INTENTIONAL_SHADOW_META]) {
+    return (instance as any)[INTENTIONAL_SHADOW_META];
+  }
+  if (token && (token as any)[INTENTIONAL_SHADOW_META]) {
+    return (token as any)[INTENTIONAL_SHADOW_META];
+  }
+  if (token && intentionalShadowTokenMap.has(token)) {
+    return intentionalShadowTokenMap.get(token);
+  }
+  return undefined;
+}
+
 /**
  * Explicitly provides a shadowed instance of a Dependency Injection token.
  *
@@ -101,12 +120,23 @@ export function provideShadowed<T>(
         timestamp: Date.now(),
       };
 
+      registerIntentionalShadow(token, metadata);
+
       Object.defineProperty(providerObj, INTENTIONAL_SHADOW_META, {
         value: metadata,
         enumerable: false,
         configurable: true,
         writable: true,
       });
+
+      if ('useValue' in options && options.useValue && typeof options.useValue === 'object') {
+        Object.defineProperty(options.useValue, INTENTIONAL_SHADOW_META, {
+          value: metadata,
+          enumerable: false,
+          configurable: true,
+          writable: true,
+        });
+      }
     }
   } catch {
     // Safe fallback if isDevMode throws or in non-Angular test environment

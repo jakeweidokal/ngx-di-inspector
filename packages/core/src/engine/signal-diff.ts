@@ -10,17 +10,27 @@ export function computeSignalDiff(instances: DiInstanceRecord[]): SignalDiffProp
     return [];
   }
 
+  // Filter out any instances that are arrays or non-objects
+  const validInstances = instances.filter(
+    r => r.instance && typeof r.instance === 'object' && !Array.isArray(r.instance)
+  );
+
+  if (validInstances.length <= 1) {
+    return [];
+  }
+
   const propertyNames = new Set<string>();
 
   // Collect all candidate properties across instances
-  for (const record of instances) {
+  for (const record of validInstances) {
     const obj = record.instance;
-    if (!obj || typeof obj !== 'object') continue;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
 
     // Get own properties and prototype getters
     const ownProps = Object.getOwnPropertyNames(obj);
     for (const prop of ownProps) {
       if (prop.startsWith('_') || prop.startsWith('__')) continue;
+      if (/^\d+$/.test(prop)) continue;
       propertyNames.add(prop);
     }
   }
@@ -32,7 +42,7 @@ export function computeSignalDiff(instances: DiInstanceRecord[]): SignalDiffProp
     let isAnySignal = false;
     const distinctValues = new Set<string>();
 
-    for (const record of instances) {
+    for (const record of validInstances) {
       const obj = record.instance;
       if (!obj) {
         valuesByInstanceId[record.id] = undefined;

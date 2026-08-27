@@ -11,6 +11,8 @@ import {
   type ProviderToken,
 } from '@angular/core';
 import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from '../helpers/symbols.js';
+import { getIntentionalShadow } from '../helpers/provide-shadowed.js';
+import { isInternalFrameworkToken } from '../helpers/token-filter.js';
 import type { DiAnomalyReport } from '../models/anomaly.model.js';
 import type {
   DiInspectorConfig,
@@ -55,7 +57,51 @@ export class DiInspectorService {
   readonly allTokens = signal<string[]>([]);
   readonly injectorTree = signal<InjectorTreeNode | null>(null);
 
-  readonly totalInstancesCount = computed(() => this.registry.getAllRecords().length);
+  readonly totalTokensCount = computed(() => this.allTokens().length);
+  readonly totalInstancesCount = computed(() => {
+    this.allTokens();
+    return this.registry.getAllRecords().length;
+  });
+
+  readonly accidentalShadowsCount = computed(() => {
+    const tokens = this.allTokens();
+    const anomalies = this.anomalies();
+    let count = 0;
+
+    for (const token of tokens) {
+      const records = this.registry.getRecordsForToken(token);
+      const accidentalChildShadows = records.filter(
+        r =>
+          r.injectorType !== 'root-environment' &&
+          r.injectorType !== 'platform' &&
+          !r.isIntentionalShadow
+      );
+      if (records.length > 1) {
+        count += accidentalChildShadows.length;
+      } else if (accidentalChildShadows.length > 0 && anomalies.some(a => a.tokenName === token)) {
+        count += accidentalChildShadows.length;
+      }
+    }
+    return count;
+  });
+
+  readonly intentionalShadowsCount = computed(() => {
+    const tokens = this.allTokens();
+    this.anomalies();
+    let count = 0;
+
+    for (const token of tokens) {
+      const records = this.registry.getRecordsForToken(token);
+      const intentionalChildShadows = records.filter(r => r.isIntentionalShadow);
+      count += intentionalChildShadows.length;
+    }
+    return count;
+  });
+
+  readonly shadowInstancesCount = computed(() => {
+    return this.accidentalShadowsCount() + this.intentionalShadowsCount();
+  });
+
   readonly errorAnomaliesCount = computed(() =>
     this.anomalies().filter(a => a.severity === 'error').length
   );
@@ -166,23 +212,14 @@ export class DiInspectorService {
     hostComponent?: string,
     hostElementTag?: string
   ): void {
+    if (!instance || typeof instance !== 'object' || Array.isArray(instance)) {
+      return;
+    }
+
     const tokenName = getTokenName(token);
 
     // Skip internal Angular framework symbols/classes
-    if (
-      tokenName.startsWith('Ng') ||
-      tokenName === 'ApplicationRef' ||
-      tokenName === 'ChangeDetectorRef' ||
-      tokenName === 'ElementRef' ||
-      tokenName === 'ViewContainerRef' ||
-      tokenName === 'RendererFactory2' ||
-      tokenName === 'Compiler' ||
-      tokenName === 'DiInspectorService' ||
-      tokenName === 'DiInspectorHudComponent' ||
-      tokenName === 'Router' ||
-      tokenName === 'ActivatedRoute' ||
-      tokenName === 'NavigationHistory'
-    ) {
+    if (isInternalFrameworkToken(token, tokenName, instance)) {
       return;
     }
 
@@ -236,11 +273,15 @@ export class DiInspectorService {
       scopePolicy = 'platform-singleton';
     }
 
-    // Check if intentional shadow metadata is attached to provider
-    const shadowMeta: IntentionalShadowMetadata | undefined =
-      (instance as any)[INTENTIONAL_SHADOW_META] ||
-      (token as any)[INTENTIONAL_SHADOW_META] ||
-      (instance?.constructor && (instance.constructor as any)[INTENTIONAL_SHADOW_META]);
+    // Check if intentional shadow metadata is attached to provider, instance, or token
+    let shadowMeta: IntentionalShadowMetadata | undefined;
+    if (!isRoot) {
+      shadowMeta =
+        (instance as any)[INTENTIONAL_SHADOW_META] ||
+        (token as any)[INTENTIONAL_SHADOW_META] ||
+        (instance?.constructor && (instance.constructor as any)[INTENTIONAL_SHADOW_META]) ||
+        getIntentionalShadow(token, instance);
+    }
 
     const stack = new Error().stack || '';
     const cleanStack = stack
@@ -254,13 +295,14 @@ export class DiInspectorService {
       consumers.add(hostComponent);
     }
 
-    this.registry.registerInstance({
+    const record = this.registry.registerInstance({
       tokenName,
       tokenRef: token,
       instance,
       injectorId: (injector as any).id || `inj-${Math.random().toString(36).slice(2, 8)}`,
       injectorType,
       injectorName,
+      injectorRef: injector,
       hostElementTag,
       hostComponent,
       instantiationTimestamp: Date.now(),
@@ -270,6 +312,37 @@ export class DiInspectorService {
       scopePolicy,
       consumers,
     });
+
+    // Auto-cleanup on injector destruction (supports withExperimentalAutoCleanupInjectors)
+    if (!isRoot) {
+      const self = this;
+      const unregister = () => {
+        self.registry.unregisterInstance(record.id);
+        self.refresh();
+      };
+
+      try {
+        if (injector && typeof (injector as any).get === 'function') {
+          const destroyRef = (injector as any).get(DestroyRef, null, { optional: true });
+          if (destroyRef && typeof destroyRef.onDestroy === 'function') {
+            destroyRef.onDestroy(unregister);
+          }
+        }
+      } catch {
+        // Ignore
+      }
+
+      // If instance has ngOnDestroy lifecycle hook
+      if (instance && typeof instance.ngOnDestroy === 'function') {
+        const originalOnDestroy = instance.ngOnDestroy;
+        instance.ngOnDestroy = function (...args: any[]) {
+          try {
+            unregister();
+          } catch {}
+          return originalOnDestroy.apply(this, args);
+        };
+      }
+    }
 
     this.refresh();
   }
@@ -337,16 +410,30 @@ export class DiInspectorService {
   }
 
   /**
-   * Scans Root EnvironmentInjector records and all active DOM components
+   * Scans Root EnvironmentInjector records and all active DOM components.
+   * Automatically cleans up unmounted or destroyed instances (e.g. with withExperimentalAutoCleanupInjectors).
    */
   scanAll(): void {
-    // 1. Scan EnvironmentInjector records map
+    const activeInstances = new Set<object>();
+
+    // 1. Scan EnvironmentInjector records map (only real instantiated application services)
     try {
       const records = (this.rootEnvInjector as any).records;
       if (records instanceof Map) {
         for (const [token, record] of records.entries()) {
           if (record && record.value !== undefined && record.value !== null) {
-            this.handleResolution(this.rootEnvInjector, token, record.value);
+            const val = record.value;
+            if (
+              val &&
+              typeof val === 'object' &&
+              !Array.isArray(val) &&
+              val.constructor &&
+              val.constructor !== Object &&
+              !isInternalFrameworkToken(token, getTokenName(token), val)
+            ) {
+              activeInstances.add(val);
+              this.handleResolution(this.rootEnvInjector, token, val);
+            }
           }
         }
       }
@@ -354,7 +441,7 @@ export class DiInspectorService {
       // Ignore
     }
 
-    // 2. Scan DOM for components and their injected services
+    // 2. Scan DOM for active components and their injected services
     if (typeof document !== 'undefined') {
       try {
         const ng = (window as any).ng;
@@ -368,6 +455,23 @@ export class DiInspectorService {
               const compName = comp.constructor?.name || el.tagName.toLowerCase();
               const nodeInjector = ng.getInjector ? ng.getInjector(el) : null;
 
+              // Attach unmount hook to component for instant auto-cleanup
+              if (!(comp as any).__ngx_di_hook__) {
+                try {
+                  (comp as any).__ngx_di_hook__ = true;
+                  const originalCompDestroy = comp.ngOnDestroy;
+                  const self = this;
+                  comp.ngOnDestroy = function (...args: any[]) {
+                    try {
+                      setTimeout(() => self.scanAll(), 0);
+                    } catch {}
+                    return originalCompDestroy ? originalCompDestroy.apply(this, args) : undefined;
+                  };
+                } catch {
+                  // Ignore
+                }
+              }
+
               // Inspect component properties for injected services
               const keys = Object.keys(comp);
               for (const key of keys) {
@@ -375,20 +479,22 @@ export class DiInspectorService {
                 if (
                   val &&
                   typeof val === 'object' &&
+                  !Array.isArray(val) &&
                   val.constructor &&
-                  (val.constructor.name.endsWith('Service') ||
-                    val.constructor.name.endsWith('Store') ||
-                    val.constructor.name.endsWith('Client') ||
-                    val.constructor.name.endsWith('Api'))
+                  val.constructor !== Object
                 ) {
-                  const targetInjector = nodeInjector || this.rootEnvInjector;
-                  this.handleResolution(
-                    targetInjector,
-                    val.constructor,
-                    val,
-                    compName,
-                    el.tagName.toLowerCase()
-                  );
+                  const tokenName = getTokenName(val.constructor);
+                  if (!isInternalFrameworkToken(val.constructor, tokenName, val)) {
+                    activeInstances.add(val);
+                    const targetInjector = nodeInjector || this.rootEnvInjector;
+                    this.handleResolution(
+                      targetInjector,
+                      val.constructor,
+                      val,
+                      compName,
+                      el.tagName.toLowerCase()
+                    );
+                  }
                 }
               }
             }
@@ -396,6 +502,24 @@ export class DiInspectorService {
         }
       } catch {
         // Ignore
+      }
+    }
+
+    // 3. Prune any child instances (element-node / route-environment) no longer referenced by active DOM components or destroyed injectors
+    if (typeof document !== 'undefined') {
+      const allRecords = this.registry.getAllRecords();
+      for (const rec of allRecords) {
+        if (rec.injectorType !== 'root-environment' && rec.injectorType !== 'platform') {
+          const isDestroyed =
+            rec.injectorRef &&
+            (rec.injectorRef.destroyed === true ||
+              rec.injectorRef._destroyed === true ||
+              (typeof rec.injectorRef.isDestroyed === 'function' && rec.injectorRef.isDestroyed()));
+
+          if (isDestroyed || !activeInstances.has(rec.instance)) {
+            this.registry.unregisterInstance(rec.id);
+          }
+        }
       }
     }
 

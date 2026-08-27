@@ -109,6 +109,35 @@ export class InstanceRegistry {
     return Array.from(this.injectorsById.values());
   }
 
+  /**
+   * Unregisters an instance by its ID when its injector is destroyed.
+   */
+  unregisterInstance(id: string): boolean {
+    const record = this.recordsById.get(id);
+    if (!record) return false;
+
+    this.recordsById.delete(id);
+
+    const tokenSet = this.instancesByToken.get(record.tokenName);
+    if (tokenSet) {
+      tokenSet.delete(record);
+      if (tokenSet.size === 0) {
+        this.instancesByToken.delete(record.tokenName);
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Unregisters an instance by its object reference.
+   */
+  unregisterByInstance(instance: object): boolean {
+    const record = this.instancesByObject.get(instance);
+    if (!record) return false;
+    return this.unregisterInstance(record.id);
+  }
+
   clear(): void {
     this.instancesByToken.clear();
     this.recordsById.clear();

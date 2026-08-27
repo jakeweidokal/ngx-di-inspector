@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/core';
@@ -9,7 +9,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
   standalone: true,
   imports: [CommonModule],
   template: `
-    <!-- Floating Trigger Pill -->
+    <!-- Floating Trigger Pill (Bottom Right) -->
     <div
       class="fixed bottom-4 right-4 z-[99999] font-sans antialiased select-none"
       *ngIf="!inspector.isHudOpen()"
@@ -17,10 +17,12 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
       <button
         type="button"
         (click)="inspector.openHud()"
-        class="flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-2xl transition-all duration-200 transform hover:scale-105 active:scale-95 border cursor-pointer backdrop-blur-md"
+        class="flex items-center gap-3 px-4 py-2.5 rounded-full shadow-2xl transition-all duration-200 transform hover:scale-105 active:scale-95 border cursor-pointer backdrop-blur-md"
         [ngClass]="
-          inspector.errorAnomaliesCount() > 0
+          inspector.accidentalShadowsCount() > 0
             ? 'bg-rose-950/90 text-rose-200 border-rose-600/60 hover:bg-rose-900 shadow-rose-950/50'
+            : inspector.intentionalShadowsCount() > 0
+            ? 'bg-indigo-950/90 text-indigo-200 border-indigo-600/60 hover:bg-indigo-900 shadow-indigo-950/50'
             : 'bg-slate-900/90 text-slate-200 border-slate-700/80 hover:bg-slate-800 shadow-slate-950/50'
         "
       >
@@ -38,7 +40,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
             ></path>
           </svg>
           <span
-            *ngIf="inspector.errorAnomaliesCount() > 0"
+            *ngIf="inspector.accidentalShadowsCount() > 0"
             class="absolute -top-1.5 -right-1.5 flex h-2.5 w-2.5"
           >
             <span
@@ -46,24 +48,39 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
             ></span>
             <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
           </span>
+          <span
+            *ngIf="inspector.accidentalShadowsCount() === 0 && inspector.intentionalShadowsCount() > 0"
+            class="absolute -top-1 -right-1 flex h-2 w-2 rounded-full bg-indigo-400"
+          ></span>
         </div>
 
         <span class="text-xs font-semibold tracking-wide">DI Inspector</span>
 
-        <span
-          *ngIf="inspector.errorAnomaliesCount() > 0"
-          class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white shadow-sm"
-        >
-          {{ inspector.errorAnomaliesCount() }} Shadow Alert{{
-            inspector.errorAnomaliesCount() > 1 ? 's' : ''
-          }}
-        </span>
-        <span
-          *ngIf="inspector.errorAnomaliesCount() === 0"
-          class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-        >
-          {{ inspector.allTokens().length }} Tokens
-        </span>
+        <!-- Distinct Chips - Only Shown When Present -->
+        <div class="flex items-center gap-1.5">
+          <!-- Tokens Chip -->
+          <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-800/90 text-slate-300 border border-slate-700/80">
+            {{ inspector.totalTokensCount() }} Tokens
+          </span>
+
+          <!-- Accidental Shadow Chip (ONLY if accidental shadows > 0) -->
+          <span
+            *ngIf="inspector.accidentalShadowsCount() > 0"
+            class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white shadow-sm flex items-center gap-1 border border-rose-400/40"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+            {{ inspector.accidentalShadowsCount() }} Accidental
+          </span>
+
+          <!-- Intentional Shadow Chip (ONLY if intentional shadows > 0) -->
+          <span
+            *ngIf="inspector.intentionalShadowsCount() > 0"
+            class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-600 text-indigo-100 border border-indigo-400/50 shadow-sm flex items-center gap-1"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-300"></span>
+            {{ inspector.intentionalShadowsCount() }} Intentional
+          </span>
+        </div>
       </button>
     </div>
 
@@ -80,8 +97,10 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
           <div
             class="p-2 rounded-lg"
             [ngClass]="
-              inspector.errorAnomaliesCount() > 0
+              inspector.accidentalShadowsCount() > 0
                 ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                : inspector.intentionalShadowsCount() > 0
+                ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
                 : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
             "
           >
@@ -105,7 +124,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               </span>
             </div>
             <p class="text-xs text-slate-400">
-              Runtime Provider Instances, Scopes & Accidental Shadow Detection
+              Runtime Provider Scopes & Shadow Instance Detection
             </p>
           </div>
         </div>
@@ -117,7 +136,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               type="text"
               [value]="inspector.filterQuery()"
               (input)="updateFilter($event)"
-              placeholder="Filter by token name..."
+              placeholder="Filter tokens..."
               class="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
             />
             <svg
@@ -144,7 +163,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
                   : 'text-slate-400 hover:text-slate-200'
               "
             >
-              All ({{ inspector.allTokens().length }})
+              All ({{ inspector.totalTokensCount() }})
             </button>
             <button
               type="button"
@@ -157,19 +176,20 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               "
             >
               <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-              Anomalies ({{ inspector.anomalies().length }})
+              Accidental ({{ inspector.accidentalShadowsCount() }})
             </button>
             <button
               type="button"
               (click)="inspector.filterSeverity.set('shadowed-only')"
-              class="px-2.5 py-1 rounded-md transition-all font-medium"
+              class="px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5"
               [ngClass]="
                 inspector.filterSeverity() === 'shadowed-only'
-                  ? 'bg-slate-800 text-white shadow-sm'
+                  ? 'bg-indigo-950 text-indigo-200 border border-indigo-800/60 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               "
             >
-              Multi-Instance
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+              All Shadows ({{ inspector.shadowInstancesCount() }})
             </button>
           </div>
 
@@ -177,7 +197,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
           <button
             type="button"
             (click)="inspector.closeHud()"
-            class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
             title="Close (or press Ctrl+Shift+D)"
           >
             <svg
@@ -218,10 +238,10 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
                 <span
                   class="w-2 h-2 rounded-full flex-shrink-0"
                   [ngClass]="
-                    hasAnomaly(token)
+                    isAccidentalShadowToken(token)
                       ? 'bg-rose-500 ring-2 ring-rose-500/20'
-                      : hasMultipleInstances(token)
-                      ? 'bg-amber-400'
+                      : isIntentionalShadowToken(token)
+                      ? 'bg-indigo-400 ring-2 ring-indigo-400/20'
                       : 'bg-emerald-400'
                   "
                 ></span>
@@ -234,12 +254,23 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               </div>
 
               <div class="flex items-center gap-1.5 flex-shrink-0">
+                <!-- Accidental Shadow Badge -->
                 <span
-                  *ngIf="hasAnomaly(token)"
+                  *ngIf="isAccidentalShadowToken(token)"
                   class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-500/20 text-rose-300 border border-rose-500/30"
                 >
-                  SHADOW
+                  ACCIDENTAL
                 </span>
+
+                <!-- Intentional Shadow Badge -->
+                <span
+                  *ngIf="isIntentionalShadowToken(token)"
+                  class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
+                >
+                  INTENTIONAL
+                </span>
+
+                <!-- Instance Count -->
                 <span
                   class="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-800 text-slate-300"
                 >
@@ -252,12 +283,12 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               *ngIf="inspector.filteredTokens().length === 0"
               class="p-8 text-center text-xs text-slate-500"
             >
-              No tokens matched the filter criteria.
+              No application tokens matched filter.
             </div>
           </div>
         </div>
 
-        <!-- Right Content: Details & Side-by-Side Instance Comparator -->
+        <!-- Right Content: Details & Where/When Shadow Inspection -->
         <div class="flex-1 bg-slate-900/40 overflow-y-auto p-6 space-y-6">
           <div *ngIf="!inspector.selectedToken()" class="h-full flex flex-col items-center justify-center text-center p-12">
             <div class="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-slate-500 mb-4">
@@ -269,7 +300,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
             </div>
             <h3 class="text-sm font-semibold text-slate-300">Select a token on the left</h3>
             <p class="text-xs text-slate-500 max-w-sm mt-1">
-              Inspect runtime instances, compare live signal state drift, and resolve shadowing anomalies.
+              Inspect runtime instances and view where and when shadows occur.
             </p>
           </div>
 
@@ -293,7 +324,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
                 <button
                   type="button"
                   (click)="copyQuickFix()"
-                  class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center gap-1.5 shadow-md shadow-indigo-950"
+                  class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center gap-1.5 shadow-md shadow-indigo-950 cursor-pointer"
                 >
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -304,7 +335,7 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               </div>
             </div>
 
-            <!-- Anomaly Alerts Card (if present) -->
+            <!-- Accidental Shadow Alert Card (if present) -->
             <div
               *ngFor="let anomaly of inspector.selectedTokenAnomalies()"
               class="p-4 rounded-xl border space-y-3"
@@ -335,108 +366,112 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
               </div>
             </div>
 
-            <!-- Live Signal State Diff Table (Side-by-Side) -->
-            <div *ngIf="inspector.selectedTokenSignalDiffs().length > 0" class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-                  </svg>
-                  <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Reactive Signal State Diff</h4>
-                </div>
-                <span class="text-[11px] text-slate-400">Comparing live values across active instances</span>
+            <!-- Intentional Shadow Info Card (if present and no accidental anomaly) -->
+            <div
+              *ngIf="hasIntentionalShadow(inspector.selectedToken()!) && inspector.selectedTokenAnomalies().length === 0"
+              class="p-4 rounded-xl bg-indigo-950/30 border border-indigo-800/60 text-indigo-200 space-y-2"
+            >
+              <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-300">Documented Intentional Shadow</h4>
               </div>
-
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr class="border-b border-slate-800 text-slate-400 font-mono text-[11px]">
-                      <th class="py-2 px-3">Property</th>
-                      <th class="py-2 px-3" *ngFor="let inst of inspector.selectedTokenInstances(); let i = index">
-                        Instance #{{ i + 1 }} ({{ inst.injectorName }})
-                      </th>
-                      <th class="py-2 px-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-800/60 font-mono text-xs">
-                    <tr *ngFor="let diff of inspector.selectedTokenSignalDiffs()" [ngClass]="diff.hasDiverged ? 'bg-rose-950/20' : ''">
-                      <td class="py-2 px-3 font-semibold text-slate-200">{{ diff.propertyName }}</td>
-                      <td class="py-2 px-3 text-slate-300" *ngFor="let inst of inspector.selectedTokenInstances()">
-                        <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-indigo-200">
-                          {{ formatValue(diff.valuesByInstanceId[inst.id]) }}
-                        </span>
-                      </td>
-                      <td class="py-2 px-3 text-right">
-                        <span
-                          *ngIf="diff.hasDiverged"
-                          class="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-500/20 text-rose-300 border border-rose-500/30"
-                        >
-                          DIVERGED
-                        </span>
-                        <span
-                          *ngIf="!diff.hasDiverged"
-                          class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                        >
-                          SYNCED
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <p class="text-xs text-slate-300">
+                This token is configured with <code class="px-1.5 py-0.5 rounded bg-indigo-900/60 font-mono text-indigo-300">provideShadowed()</code> to explicitly isolate its scope in a child injector.
+              </p>
             </div>
 
-            <!-- Side-by-Side Instances Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div
-                *ngFor="let inst of inspector.selectedTokenInstances(); let idx = index"
-                class="p-4 rounded-xl border space-y-3"
-                [ngClass]="
-                  inst.injectorType === 'root-environment'
-                    ? 'bg-slate-900/80 border-slate-700/80'
-                    : inst.isIntentionalShadow
-                    ? 'bg-slate-900/80 border-indigo-700/60'
-                    : 'bg-rose-950/20 border-rose-800/60'
-                "
-              >
-                <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold text-white">Instance #{{ idx + 1 }}</span>
-                    <span
-                      class="px-2 py-0.5 text-[10px] font-mono rounded"
-                      [ngClass]="
-                        inst.injectorType === 'root-environment'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          : inst.isIntentionalShadow
-                          ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                          : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                      "
-                    >
-                      {{ inst.injectorType === 'root-environment' ? 'Root Singleton' : inst.isIntentionalShadow ? 'Intentional Shadow' : 'Accidental Shadow' }}
-                    </span>
-                  </div>
-                  <span class="text-[10px] font-mono text-slate-500">{{ inst.id }}</span>
-                </div>
+            <!-- Where & When: Side-by-Side Instances Cards -->
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Active Instances ({{ inspector.selectedTokenInstances().length }})
+                </h4>
+                <span class="text-[11px] text-slate-500">Showing where and when each instance was created</span>
+              </div>
 
-                <div class="space-y-1.5 text-xs">
-                  <div class="flex justify-between">
-                    <span class="text-slate-400">Injector:</span>
-                    <span class="font-mono text-slate-200">{{ inst.injectorName }}</span>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div
+                  *ngFor="let inst of inspector.selectedTokenInstances(); let idx = index"
+                  class="p-4 rounded-xl border space-y-3"
+                  [ngClass]="
+                    inst.injectorType === 'root-environment'
+                      ? 'bg-slate-900/80 border-slate-700/80'
+                      : inst.isIntentionalShadow
+                      ? 'bg-slate-900/80 border-indigo-700/60'
+                      : 'bg-rose-950/20 border-rose-800/60'
+                  "
+                >
+                  <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-bold text-white">Instance #{{ idx + 1 }}</span>
+                      <span
+                        class="px-2 py-0.5 text-[10px] font-mono rounded"
+                        [ngClass]="
+                          inst.injectorType === 'root-environment'
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : inst.isIntentionalShadow
+                            ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                            : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                        "
+                      >
+                        {{
+                          inst.injectorType === 'root-environment'
+                            ? 'Root Singleton'
+                            : inst.isIntentionalShadow
+                            ? 'Intentional Shadow'
+                            : 'Accidental Shadow'
+                        }}
+                      </span>
+                    </div>
+                    <span class="text-[10px] font-mono text-slate-500">{{ inst.id }}</span>
                   </div>
-                  <div *ngIf="inst.shadowReason" class="flex justify-between">
-                    <span class="text-slate-400">Shadow Reason:</span>
-                    <span class="text-indigo-300 italic font-medium">"{{ inst.shadowReason }}"</span>
-                  </div>
-                  <div *ngIf="inst.hostComponent" class="flex justify-between">
-                    <span class="text-slate-400">Host Component:</span>
-                    <span class="font-mono text-slate-200">{{ inst.hostComponent }}</span>
-                  </div>
-                </div>
 
-                <!-- Call Stack Trace -->
-                <div *ngIf="inst.instantiationStackTrace" class="pt-2 border-t border-slate-800/60">
-                  <p class="text-[11px] font-semibold text-slate-400 mb-1">Instantiation Call Site:</p>
-                  <pre class="p-2 rounded bg-slate-950 text-[10px] font-mono text-slate-400 overflow-x-auto whitespace-pre-wrap leading-tight">{{ inst.instantiationStackTrace }}</pre>
+                  <!-- Where & When Details -->
+                  <div class="space-y-2 text-xs">
+                    <div class="flex justify-between items-center">
+                      <span class="text-slate-400">Where (Injector):</span>
+                      <span class="font-mono text-slate-200">{{ inst.injectorName }}</span>
+                    </div>
+                    <div *ngIf="inst.hostComponent" class="flex justify-between items-center">
+                      <span class="text-slate-400">Where (Host Component):</span>
+                      <span class="font-mono text-indigo-300 font-semibold">{{ inst.hostComponent }}</span>
+                    </div>
+                    <div *ngIf="inst.hostElementTag" class="flex justify-between items-center">
+                      <span class="text-slate-400">Where (DOM Element):</span>
+                      <span class="font-mono text-slate-300">&lt;{{ inst.hostElementTag }}&gt;</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                      <span class="text-slate-400">When (Instantiated):</span>
+                      <span class="font-mono text-slate-300">{{ formatTimestamp(inst.instantiationTimestamp) }}</span>
+                    </div>
+                    <div *ngIf="inst.shadowReason" class="flex justify-between items-start pt-1">
+                      <span class="text-slate-400">Shadow Reason:</span>
+                      <span class="text-indigo-300 italic font-medium max-w-[60%] text-right">"{{ inst.shadowReason }}"</span>
+                    </div>
+                  </div>
+
+                  <!-- Consumers -->
+                  <div *ngIf="inst.consumers.size > 0" class="pt-2 border-t border-slate-800/60">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[11px] text-slate-400">Consumers:</span>
+                      <div class="flex flex-wrap gap-1">
+                        <span
+                          *ngFor="let c of getConsumersList(inst)"
+                          class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300"
+                        >
+                          {{ c }}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Call Stack Trace -->
+                  <div *ngIf="inst.instantiationStackTrace" class="pt-2 border-t border-slate-800/60">
+                    <p class="text-[11px] font-semibold text-slate-400 mb-1">Instantiation Site:</p>
+                    <pre class="p-2 rounded bg-slate-950 text-[10px] font-mono text-slate-400 overflow-x-auto whitespace-pre-wrap leading-tight">{{ inst.instantiationStackTrace }}</pre>
+                  </div>
                 </div>
               </div>
             </div>
@@ -444,14 +479,45 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
         </div>
       </div>
 
-      <!-- Footer Info -->
+      <!-- Footer Info (Bottom Right Stats) -->
       <div class="px-6 py-2.5 border-t border-slate-800 bg-slate-900/80 flex items-center justify-between text-xs text-slate-400">
         <div class="flex items-center gap-4">
           <span>Toggle shortcut: <kbd class="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-300 border border-slate-700">Ctrl+Shift+D</kbd></span>
           <span>•</span>
           <span>Zero production bundle overhead</span>
         </div>
-        <span class="font-mono text-[11px] text-slate-500">&commat;ngx-di-inspector</span>
+
+        <!-- Bottom Right HUD Counts -->
+        <div class="flex items-center gap-2.5 font-mono text-xs">
+          <span>Tokens: <strong class="text-white">{{ inspector.totalTokensCount() }}</strong></span>
+
+          <!-- Accidental Shadows Chip (only if > 0) -->
+          <span *ngIf="inspector.accidentalShadowsCount() > 0" class="flex items-center gap-1.5">
+            <span class="text-slate-600">•</span>
+            <span class="px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-800/60 font-semibold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+              {{ inspector.accidentalShadowsCount() }} Accidental
+            </span>
+          </span>
+
+          <!-- Intentional Shadows Chip (only if > 0) -->
+          <span *ngIf="inspector.intentionalShadowsCount() > 0" class="flex items-center gap-1.5">
+            <span class="text-slate-600">•</span>
+            <span class="px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800/60 font-semibold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+              {{ inspector.intentionalShadowsCount() }} Intentional
+            </span>
+          </span>
+
+          <!-- Clean Status if no shadows at all -->
+          <span *ngIf="inspector.shadowInstancesCount() === 0" class="flex items-center gap-1.5 text-emerald-400">
+            <span class="text-slate-600">•</span>
+            <span class="text-[11px] font-sans">No Shadows</span>
+          </span>
+
+          <span class="text-slate-600">•</span>
+          <span class="text-[11px] text-slate-500 font-sans">&commat;ngx-di-inspector</span>
+        </div>
       </div>
     </div>
   `,
@@ -473,12 +539,27 @@ export class DiInspectorHudComponent implements OnInit {
     }
   }
 
-  hasAnomaly(tokenName: string): boolean {
+  isAccidentalShadowToken(tokenName: string): boolean {
     return this.inspector.anomalies().some(a => a.tokenName === tokenName);
+  }
+
+  isIntentionalShadowToken(tokenName: string): boolean {
+    if (this.isAccidentalShadowToken(tokenName)) return false;
+    const records = this.inspector.registry.getRecordsForToken(tokenName);
+    return records.some(r => r.isIntentionalShadow);
+  }
+
+  hasAnomaly(tokenName: string): boolean {
+    return this.isAccidentalShadowToken(tokenName);
   }
 
   hasMultipleInstances(tokenName: string): boolean {
     return this.inspector.registry.getRecordsForToken(tokenName).length > 1;
+  }
+
+  hasIntentionalShadow(tokenName: string): boolean {
+    const records = this.inspector.registry.getRecordsForToken(tokenName);
+    return records.some(r => r.isIntentionalShadow);
   }
 
   getInstanceCount(tokenName: string): number {
@@ -490,22 +571,22 @@ export class DiInspectorHudComponent implements OnInit {
     return records[0]?.scopePolicy || 'root-singleton';
   }
 
+  getConsumersList(inst: DiInstanceRecord): string[] {
+    return Array.from(inst.consumers);
+  }
+
+  formatTimestamp(timestamp: number): string {
+    if (!timestamp) return 'Application Startup';
+    try {
+      return new Date(timestamp).toLocaleTimeString();
+    } catch {
+      return String(timestamp);
+    }
+  }
+
   updateFilter(event: Event): void {
     const val = (event.target as HTMLInputElement).value;
     this.inspector.filterQuery.set(val);
-  }
-
-  formatValue(val: any): string {
-    if (val === undefined) return 'undefined';
-    if (val === null) return 'null';
-    if (typeof val === 'object') {
-      try {
-        return JSON.stringify(val);
-      } catch {
-        return String(val);
-      }
-    }
-    return String(val);
   }
 
   copyQuickFix(): void {

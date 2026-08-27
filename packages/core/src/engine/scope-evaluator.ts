@@ -1,6 +1,6 @@
 import type { DiAnomalyReport } from '../models/anomaly.model.js';
 import type { DiInspectorConfig, DiInstanceRecord } from '../models/scope.model.js';
-import { computeSignalDiff } from './signal-diff.js';
+import { isInternalFrameworkToken } from '../helpers/token-filter.js';
 import type { InstanceRegistry } from './instance-registry.js';
 
 export class ScopeEvaluator {
@@ -14,7 +14,11 @@ export class ScopeEvaluator {
       const records = registry.getRecordsForToken(tokenName);
       if (records.length === 0) continue;
 
-      // 1. Evaluate Root Shadowing
+      if (isInternalFrameworkToken(records[0]?.tokenRef, tokenName, records[0]?.instance)) {
+        continue;
+      }
+
+      // Evaluate Root Shadowing
       const rootRecords = records.filter(r => r.injectorType === 'root-environment' || r.injectorType === 'platform');
       const childRecords = records.filter(r => r.injectorType === 'element-node' || r.injectorType === 'route-environment');
 
@@ -52,30 +56,6 @@ export class ScopeEvaluator {
               summary: `Remove ${tokenName} from ${host}.providers, or wrap with provideShadowed() if intentional.`,
               codeSnippet: `// If intentional:\nproviders: [\n  provideShadowed(${tokenName}, {\n    reason: 'Explain why local instance is needed'\n  })\n]`,
               eslintRule: 'di-inspector/no-unintentional-shadowing',
-            },
-            timestamp: Date.now(),
-          });
-        }
-      }
-
-      // 2. Evaluate Live Signal State Drift
-      if (records.length > 1 && (this.config?.trackSignals !== false)) {
-        const signalDiffs = computeSignalDiff(records);
-        const divergedDiffs = signalDiffs.filter(d => d.hasDiverged);
-
-        if (divergedDiffs.length > 0) {
-          const divergedPropsList = divergedDiffs.map(d => `"${d.propertyName}"`).join(', ');
-          reports.push({
-            id: `drift-${tokenName}-${Date.now()}`,
-            type: 'ANOMALY_STATE_DRIFT',
-            tokenName,
-            severity: 'error',
-            title: `Live State Drift: ${tokenName}`,
-            message: `${records.length} active instances of ${tokenName} have diverging reactive signal values (${divergedPropsList}). Consumers will see desynchronized UI state.`,
-            instances: records,
-            signalDiffs: divergedDiffs,
-            fixSuggestion: {
-              summary: `Consolidate provider to a single shared ancestor injector to maintain a single reactive source of truth.`,
             },
             timestamp: Date.now(),
           });
