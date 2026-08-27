@@ -101,12 +101,18 @@ export class DiInspectorService {
     this.evaluator = new ScopeEvaluator(this.config);
     this.setupRootNode();
     this.setupHotkeyListener();
+    this.initializeHook();
+
+    // Initial scan after next microtask
+    if (typeof setTimeout !== 'undefined') {
+      setTimeout(() => this.scanAll(), 100);
+    }
   }
 
   configure(config: DiInspectorConfig): void {
     this.config = { ...this.config, ...config };
     this.evaluator = new ScopeEvaluator(this.config);
-    this.refresh();
+    this.scanAll();
   }
 
   initializeHook(): void {
@@ -134,9 +140,32 @@ export class DiInspectorService {
 
       return result;
     };
+
+    // Also wrap rootEnvInjector instance get method
+    try {
+      const envInj = this.rootEnvInjector as any;
+      if (envInj && typeof envInj.get === 'function') {
+        const originalEnvGet = envInj.get;
+        envInj.get = function (token: any, notFoundValue?: any, flags?: any) {
+          const result = originalEnvGet.apply(this, arguments);
+          if (result && typeof result === 'object' && result !== notFoundValue) {
+            self.handleResolution(self.rootEnvInjector, token, result);
+          }
+          return result;
+        };
+      }
+    } catch {
+      // Ignore
+    }
   }
 
-  private handleResolution(injector: Injector, token: any, instance: any): void {
+  public handleResolution(
+    injector: Injector,
+    token: any,
+    instance: any,
+    hostComponent?: string,
+    hostElementTag?: string
+  ): void {
     const tokenName = getTokenName(token);
 
     // Skip internal Angular framework symbols/classes
@@ -148,13 +177,20 @@ export class DiInspectorService {
       tokenName === 'ViewContainerRef' ||
       tokenName === 'RendererFactory2' ||
       tokenName === 'Compiler' ||
-      tokenName === 'DiInspectorService'
+      tokenName === 'DiInspectorService' ||
+      tokenName === 'DiInspectorHudComponent' ||
+      tokenName === 'Router' ||
+      tokenName === 'ActivatedRoute' ||
+      tokenName === 'NavigationHistory'
     ) {
       return;
     }
 
     const existingRecord = this.registry.getRecordByInstance(instance);
     if (existingRecord) {
+      if (hostComponent) {
+        existingRecord.consumers.add(hostComponent);
+      }
       return;
     }
 
@@ -164,8 +200,6 @@ export class DiInspectorService {
 
     let injectorType: DiInstanceRecord['injectorType'] = 'unknown';
     let injectorName = 'Child Injector';
-    let hostElementTag: string | undefined;
-    let hostComponent: string | undefined;
 
     if (isRoot) {
       injectorType = 'root-environment';
@@ -175,17 +209,18 @@ export class DiInspectorService {
       injectorName = 'Route / Feature EnvironmentInjector';
     } else {
       injectorType = 'element-node';
-      injectorName = 'Element NodeInjector';
+      injectorName = hostElementTag ? `<${hostElementTag}> NodeInjector` : 'Element NodeInjector';
 
-      // Try reading DOM element if available
-      try {
-        const el = (injector as any).elRef?.nativeElement || (injector as any).element?.nativeElement;
-        if (el instanceof HTMLElement) {
-          hostElementTag = el.tagName.toLowerCase();
-          injectorName = `<${hostElementTag}> NodeInjector`;
+      if (!hostElementTag) {
+        try {
+          const el = (injector as any).elRef?.nativeElement || (injector as any).element?.nativeElement;
+          if (el instanceof HTMLElement) {
+            hostElementTag = el.tagName.toLowerCase();
+            injectorName = `<${hostElementTag}> NodeInjector`;
+          }
+        } catch {
+          // Ignore
         }
-      } catch {
-        // Ignore
       }
     }
 
@@ -204,7 +239,8 @@ export class DiInspectorService {
     // Check if intentional shadow metadata is attached to provider
     const shadowMeta: IntentionalShadowMetadata | undefined =
       (instance as any)[INTENTIONAL_SHADOW_META] ||
-      (token as any)[INTENTIONAL_SHADOW_META];
+      (token as any)[INTENTIONAL_SHADOW_META] ||
+      (instance?.constructor && (instance.constructor as any)[INTENTIONAL_SHADOW_META]);
 
     const stack = new Error().stack || '';
     const cleanStack = stack
@@ -212,6 +248,11 @@ export class DiInspectorService {
       .slice(2, 6)
       .map(s => s.trim())
       .join('\n');
+
+    const consumers = new Set<string>();
+    if (hostComponent) {
+      consumers.add(hostComponent);
+    }
 
     this.registry.registerInstance({
       tokenName,
@@ -227,7 +268,7 @@ export class DiInspectorService {
       isIntentionalShadow: !!shadowMeta?.intentional,
       shadowReason: shadowMeta?.reason,
       scopePolicy,
-      consumers: new Set(),
+      consumers,
     });
 
     this.refresh();
@@ -262,11 +303,23 @@ export class DiInspectorService {
   }
 
   toggleHud(): void {
-    this.isHudOpen.update(v => !v);
+    if (!this.isHudOpen()) {
+      this.openHud();
+    } else {
+      this.closeHud();
+    }
   }
 
   openHud(): void {
+    this.scanAll();
     this.isHudOpen.set(true);
+    // Auto-select first token if none selected
+    const tokens = this.allTokens();
+    if (!this.selectedToken() && tokens.length > 0) {
+      // Prefer an anomaly token if present
+      const anomaly = this.anomalies()[0];
+      this.selectedToken.set(anomaly ? anomaly.tokenName : tokens[0]);
+    }
   }
 
   closeHud(): void {
@@ -284,28 +337,68 @@ export class DiInspectorService {
   }
 
   /**
-   * Scans DOM elements in dev mode to build the Element Injector hierarchy
+   * Scans Root EnvironmentInjector records and all active DOM components
    */
-  scanDomInjectors(): void {
-    if (typeof document === 'undefined' || !(window as any).ng) return;
-
+  scanAll(): void {
+    // 1. Scan EnvironmentInjector records map
     try {
-      const ng = (window as any).ng;
-      const allElements = document.querySelectorAll('*');
-
-      for (let i = 0; i < allElements.length; i++) {
-        const el = allElements[i] as HTMLElement;
-        if (ng.getComponent && ng.getComponent(el)) {
-          const comp = ng.getComponent(el);
-          const compName = comp.constructor?.name || el.tagName.toLowerCase();
-          const injector = ng.getInjector(el);
-          if (injector) {
-            // Associated with component
+      const records = (this.rootEnvInjector as any).records;
+      if (records instanceof Map) {
+        for (const [token, record] of records.entries()) {
+          if (record && record.value !== undefined && record.value !== null) {
+            this.handleResolution(this.rootEnvInjector, token, record.value);
           }
         }
       }
     } catch {
       // Ignore
     }
+
+    // 2. Scan DOM for components and their injected services
+    if (typeof document !== 'undefined') {
+      try {
+        const ng = (window as any).ng;
+        const allElements = document.querySelectorAll('*');
+
+        for (let i = 0; i < allElements.length; i++) {
+          const el = allElements[i] as HTMLElement;
+          if (ng?.getComponent) {
+            const comp = ng.getComponent(el);
+            if (comp) {
+              const compName = comp.constructor?.name || el.tagName.toLowerCase();
+              const nodeInjector = ng.getInjector ? ng.getInjector(el) : null;
+
+              // Inspect component properties for injected services
+              const keys = Object.keys(comp);
+              for (const key of keys) {
+                const val = comp[key];
+                if (
+                  val &&
+                  typeof val === 'object' &&
+                  val.constructor &&
+                  (val.constructor.name.endsWith('Service') ||
+                    val.constructor.name.endsWith('Store') ||
+                    val.constructor.name.endsWith('Client') ||
+                    val.constructor.name.endsWith('Api'))
+                ) {
+                  const targetInjector = nodeInjector || this.rootEnvInjector;
+                  this.handleResolution(
+                    targetInjector,
+                    val.constructor,
+                    val,
+                    compName,
+                    el.tagName.toLowerCase()
+                  );
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    this.refresh();
   }
 }

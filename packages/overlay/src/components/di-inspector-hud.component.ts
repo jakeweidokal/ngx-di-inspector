@@ -1,5 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Router, NavigationEnd } from '@angular/router';
+import { filter } from 'rxjs/operators';
 import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/core';
 
 @Component({
@@ -454,9 +456,22 @@ import { DiInspectorService, type DiInstanceRecord } from '@ngx-di-inspector/cor
     </div>
   `,
 })
-export class DiInspectorHudComponent {
+export class DiInspectorHudComponent implements OnInit {
   readonly inspector = inject(DiInspectorService);
+  private readonly router = inject(Router, { optional: true });
   readonly copiedSnippet = signal(false);
+
+  ngOnInit(): void {
+    this.inspector.scanAll();
+
+    if (this.router) {
+      this.router.events
+        .pipe(filter(e => e instanceof NavigationEnd))
+        .subscribe(() => {
+          setTimeout(() => this.inspector.scanAll(), 50);
+        });
+    }
+  }
 
   hasAnomaly(tokenName: string): boolean {
     return this.inspector.anomalies().some(a => a.tokenName === tokenName);
