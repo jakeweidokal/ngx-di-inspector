@@ -1,8 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "cleanUrls": true,
-  "trailingSlash": false,
-  "buildCommand": "pnpm run build",
+  "buildCommand": "pnpm run build:dev",
   "outputDirectory": "apps/demo-app/dist",
   "rewrites": [
     {

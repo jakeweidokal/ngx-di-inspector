@@ -40,7 +40,11 @@ declare const ngDevMode: boolean | undefined;
  */
 export function provideDiInspector(config?: DiInspectorConfig): EnvironmentProviders {
   // Compile-time & runtime dead code elimination for production builds
-  if ((typeof ngDevMode !== 'undefined' && !ngDevMode) || (typeof isDevMode === 'function' && !isDevMode())) {
+  if (
+    config?.enabled !== true &&
+    ((typeof ngDevMode !== 'undefined' && !ngDevMode) ||
+      (typeof isDevMode === 'function' && !isDevMode()))
+  ) {
     return makeEnvironmentProviders([]);
   }
 

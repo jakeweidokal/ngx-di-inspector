@@ -29,7 +29,11 @@
     "shadowing"
   ],
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"
@@ -48,7 +52,8 @@
   "peerDependencies": {
     "@angular/common": ">=18.0.0",
     "@angular/core": ">=18.0.0",
-    "@angular/router": ">=18.0.0"
+    "@angular/router": ">=18.0.0",
+    "rxjs": ">=7.0.0"
   },
   "devDependencies": {
     "@angular/common": "^22.0.0",

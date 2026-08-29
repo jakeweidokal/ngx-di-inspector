@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
-import { filter } from 'rxjs/operators';
+import { filter } from 'rxjs';
 import { DiInspectorService } from '../engine/di-interceptor.js';
 import { extractProvidedFilePath } from '../helpers/file-path.js';
 import type { DiInstanceRecord } from '../models/scope.model.js';
