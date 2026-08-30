@@ -1,7 +1,9 @@
+import { getTokenName } from '../engine/instance-registry.js';
+import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from './symbols.js';
+
 /**
  * Internal Angular Framework & DevTools Token Filter
  */
-
 const INTERNAL_ANGULAR_TOKENS = new Set([
   'ApplicationRef',
   'ApplicationInitStatus',
@@ -37,6 +39,7 @@ const INTERNAL_ANGULAR_TOKENS = new Set([
   'R3Injector',
   'NodeInjector',
   'ElementInjector',
+  'ChainedInjector',
   'ErrorHandler',
   'ERROR_HANDLER',
   'EventManager',
@@ -75,6 +78,11 @@ const INTERNAL_ANGULAR_TOKENS = new Set([
   'RendererFactory2',
   'Renderer2',
   'DefaultDomRenderer2',
+  'DomRendererFactory2',
+  'AnimationRendererFactory',
+  'NoneEncapsulationDomRenderer',
+  'EmulatedEncapsulationDomRenderer',
+  'ShadowDomRenderer',
   'ROUTES',
   'ROUTER_CONFIGURATION',
   'ROUTER_INITIALIZER',
@@ -110,15 +118,137 @@ const INTERNAL_ANGULAR_TOKENS = new Set([
   'app initializer',
   'router preload',
   'router navigation',
+  'LQueries_',
+  'LQueries',
+  'LView',
+  'TView',
+  'TNode',
+  'TElementNode',
+  'LContainer',
+  'TContainerNode',
+  'NavigationEnd',
+  'NavigationStart',
+  'NavigationCancel',
+  'NavigationError',
+  'RoutesRecognized',
+  'GuardsCheckStart',
+  'GuardsCheckEnd',
+  'ResolveStart',
+  'ResolveEnd',
+  'RouteConfigLoadStart',
+  'RouteConfigLoadEnd',
+  'Scroll',
+]);
+
+const NON_SERVICE_CONSTRUCTOR_NAMES = new Set([
+  // JavaScript standard built-ins
+  'Object',
+  'Function',
+  'Array',
+  'Number',
+  'Boolean',
+  'String',
+  'Symbol',
+  'BigInt',
+  'Date',
+  'RegExp',
+  'Map',
+  'Set',
+  'WeakMap',
+  'WeakSet',
+  'Promise',
+  'Error',
+  'EvalError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+  'ArrayBuffer',
+  'Uint8Array',
+  'Int8Array',
+  'Uint16Array',
+  'Int16Array',
+  'Uint32Array',
+  'Int32Array',
+  'Float32Array',
+  'Float64Array',
+  'DataView',
+  'Math',
+  'JSON',
+  'Reflect',
+  'Proxy',
+  // DOM Nodes & Elements
+  'Node',
+  'Element',
+  'HTMLElement',
+  'HTMLAnchorElement',
+  'HTMLDivElement',
+  'HTMLSpanElement',
+  'HTMLInputElement',
+  'HTMLButtonElement',
+  'HTMLParagraphElement',
+  'HTMLHeadingElement',
+  'HTMLUListElement',
+  'HTMLLIElement',
+  'HTMLTableElement',
+  'HTMLTableRowElement',
+  'HTMLTableCellElement',
+  'HTMLImageElement',
+  'HTMLPreElement',
+  'HTMLBodyElement',
+  'HTMLHtmlElement',
+  'HTMLHeadElement',
+  'SVGElement',
+  'SVGLineElement',
+  'SVGSVGElement',
+  'SVGPathElement',
+  'SVGCircleElement',
+  'SVGPolylineElement',
+  'SVGPolygonElement',
+  'Text',
+  'Comment',
+  'DocumentFragment',
+  'EventTarget',
+  'Event',
+  'CustomEvent',
+  'MouseEvent',
+  'KeyboardEvent',
+  // RxJS primitives
+  'Observable',
+  'Subject',
+  'BehaviorSubject',
+  'ReplaySubject',
+  'AsyncSubject',
+  'Subscription',
+  'Subscriber',
+  'SafeSubscriber',
+  'OperatorSubscriber',
+  'AnonymousSubject',
+  'ConnectableObservable',
 ]);
 
 /**
- * Determines whether a token or instance belongs to Angular's internal framework runtime.
+ * Determines whether a token or instance belongs to Angular's internal framework runtime,
+ * standard browser DOM structures, or standard JavaScript built-ins.
  */
 export function isInternalFrameworkToken(token: any, tokenName: string, instance?: any): boolean {
   if (!tokenName || tokenName === 'UnknownToken') return true;
 
-  if (INTERNAL_ANGULAR_TOKENS.has(tokenName)) return true;
+  if (INTERNAL_ANGULAR_TOKENS.has(tokenName) || NON_SERVICE_CONSTRUCTOR_NAMES.has(tokenName)) {
+    return true;
+  }
+
+  // DOM node & element checks
+  if (typeof Node !== 'undefined' && instance instanceof Node) {
+    return true;
+  }
+  if (tokenName.startsWith('HTML') || tokenName.startsWith('SVG')) {
+    return true;
+  }
+  if (tokenName.endsWith('Element') || tokenName.endsWith('Renderer') || tokenName.endsWith('Renderer2')) {
+    return true;
+  }
 
   // Framework internal naming prefixes (underscore, theta, Ng prefix)
   if (
@@ -163,19 +293,53 @@ export function isInternalFrameworkToken(token: any, tokenName: string, instance
   // Check instance constructor
   if (instance && typeof instance === 'object') {
     const ctorName = instance.constructor?.name;
-    if (ctorName && (INTERNAL_ANGULAR_TOKENS.has(ctorName) || ctorName.startsWith('_'))) {
-      return true;
-    }
     if (
       ctorName &&
-      (ctorName.startsWith('ɵ') ||
+      (INTERNAL_ANGULAR_TOKENS.has(ctorName) ||
+        NON_SERVICE_CONSTRUCTOR_NAMES.has(ctorName) ||
+        ctorName.startsWith('_') ||
+        ctorName.startsWith('ɵ') ||
         ctorName.startsWith('Ng') ||
         ctorName.startsWith('R3') ||
+        ctorName.startsWith('HTML') ||
+        ctorName.startsWith('SVG') ||
+        ctorName.endsWith('Element') ||
+        ctorName.endsWith('Renderer') ||
+        ctorName.endsWith('Renderer2') ||
         ctorName === 'Array' ||
         ctorName === 'Function')
     ) {
       return true;
     }
+  }
+
+  return false;
+}
+
+/**
+ * Validates whether a token and/or instance is a legitimate application service.
+ */
+export function isValidApplicationService(token: any, instance?: any): boolean {
+  if (!token && !instance) return false;
+  const tokenName = getTokenName(token || instance?.constructor);
+  if (isInternalFrameworkToken(token, tokenName, instance)) return false;
+
+  // DOM node & JS built-in rejection
+  if (typeof Node !== 'undefined' && instance instanceof Node) return false;
+  if (instance && (typeof instance !== 'object' || Array.isArray(instance))) return false;
+
+  // Has @Injectable() metadata or InjectionToken or provideShadowed or valid class
+  if (token?.ɵprov || token?.ɵfac) return true;
+  if (instance?.constructor?.ɵprov || instance?.constructor?.ɵfac) return true;
+  if (token && typeof token === 'object' && ('_desc' in token || 'description' in token)) return true;
+  if (token && (token[SCOPED_TOKEN_META] || token[INTENTIONAL_SHADOW_META])) return true;
+  if (instance && (instance[SCOPED_TOKEN_META] || instance[INTENTIONAL_SHADOW_META])) return true;
+  if (instance?.constructor && instance.constructor[INTENTIONAL_SHADOW_META]) return true;
+
+  // Class constructor with prototype
+  if (typeof token === 'function' && token.prototype) return true;
+  if (instance?.constructor && typeof instance.constructor === 'function' && instance.constructor !== Object) {
+    return true;
   }
 
   return false;
