@@ -320,9 +320,19 @@ export class DiInspectorService {
       return;
     }
 
-    // Determine injector type & details
-    const isRoot = injector === this.rootEnvInjector || (injector as any).parent === null;
-    const isEnvInjector = 'destroy' in injector && typeof (injector as any).destroy === 'function';
+    // Check if there is a root environment instance for this token
+    let rootInstance: any = null;
+    try {
+      if (this.rootEnvInjector && typeof (this.rootEnvInjector as any).get === 'function') {
+        rootInstance = (this.rootEnvInjector as any).get(token, null, { optional: true });
+      }
+    } catch {}
+
+    // An instance is root ONLY if it matches the root environment injector's instance AND was not created in a child component scope
+    const isRoot = rootInstance
+      ? instance === rootInstance
+      : (injector === this.rootEnvInjector && !hostComponent);
+    const isEnvInjector = !isRoot && 'destroy' in injector && typeof (injector as any).destroy === 'function';
 
     let injectorType: DiInstanceRecord['injectorType'] = 'unknown';
     let injectorName = 'Child Injector';
@@ -335,19 +345,7 @@ export class DiInspectorService {
       injectorName = 'Route / Feature EnvironmentInjector';
     } else {
       injectorType = 'element-node';
-      injectorName = hostElementTag ? `<${hostElementTag}> NodeInjector` : 'Element NodeInjector';
-
-      if (!hostElementTag) {
-        try {
-          const el = (injector as any).elRef?.nativeElement || (injector as any).element?.nativeElement;
-          if (el instanceof HTMLElement) {
-            hostElementTag = el.tagName.toLowerCase();
-            injectorName = `<${hostElementTag}> NodeInjector`;
-          }
-        } catch {
-          // Ignore
-        }
-      }
+      injectorName = hostComponent || (hostElementTag ? `<${hostElementTag}> NodeInjector` : 'Element NodeInjector');
     }
 
     // Extract scoped token metadata if any
@@ -378,7 +376,7 @@ export class DiInspectorService {
       .slice(2, 6)
       .map(s => s.trim())
       .join('\n');
-    const filePath = extractProvidedFilePath(stack, hostComponent, injectorType);
+    const filePath = extractProvidedFilePath(stack, isRoot ? undefined : hostComponent, injectorType);
 
     const consumers = new Set<string>();
     if (hostComponent) {
@@ -404,7 +402,7 @@ export class DiInspectorService {
       consumers,
     });
 
-    // Auto-cleanup on injector destruction (supports withExperimentalAutoCleanupInjectors)
+    // Auto-cleanup on injector destruction
     if (!isRoot) {
       const self = this;
       const unregister = () => {
@@ -435,26 +433,9 @@ export class DiInspectorService {
       }
 
       // If this is a child instance of a root-singleton token and no root instance exists in registry yet,
-      // resolve root singleton from rootEnvInjector so both instances are visible and inspectable.
-      if (scopePolicy === 'root-singleton' || token?.ɵprov?.providedIn === 'root') {
-        const existing = this.registry.getRecordsForToken(tokenName);
-        const hasRoot = existing.some(r => r.injectorType === 'root-environment');
-        if (!hasRoot && this.rootEnvInjector && typeof (this.rootEnvInjector as any).get === 'function') {
-          try {
-            const rootInst = (this.rootEnvInjector as any).get(token, null, { optional: true });
-            if (
-              rootInst &&
-              typeof rootInst === 'object' &&
-              !Array.isArray(rootInst) &&
-              rootInst !== instance &&
-              !isInternalFrameworkToken(token, tokenName, rootInst)
-            ) {
-              this.handleResolution(this.rootEnvInjector, token, rootInst);
-            }
-          } catch {
-            // Ignore
-          }
-        }
+      // register root singleton from rootEnvInjector so both instances are visible and inspectable.
+      if (rootInstance && rootInstance !== instance && !this.registry.getRecordByInstance(rootInstance)) {
+        this.handleResolution(this.rootEnvInjector, token, rootInstance);
       }
     }
 
@@ -599,44 +580,6 @@ export class DiInspectorService {
         }
       }
 
-      // Check if component has declared explicit providers in @Component({ providers: [...] })
-      const cmpDef = compCtor.ɵcmp;
-      const declaredProviders = cmpDef?.providers || cmpDef?.viewProviders;
-      if (Array.isArray(declaredProviders)) {
-        for (const provider of declaredProviders) {
-          const token = provider?.provide || provider;
-          if (token && isValidApplicationService(token)) {
-            let instance: any = null;
-            if (nodeInjector && typeof nodeInjector.get === 'function') {
-              try {
-                instance = nodeInjector.get(token, null, { optional: true });
-              } catch {}
-            }
-            if (!instance) {
-              for (const key of Object.keys(comp)) {
-                try {
-                  const val = comp[key];
-                  if (val && typeof val === 'object' && (val.constructor === token || val instanceof token)) {
-                    instance = val;
-                    break;
-                  }
-                } catch {}
-              }
-            }
-            if (instance && typeof instance === 'object' && isValidApplicationService(token, instance)) {
-              activeInstances.add(instance);
-              this.handleResolution(
-                targetInjector,
-                token,
-                instance,
-                compName,
-                hostTag
-              );
-            }
-          }
-        }
-      }
-
       // Inspect component properties that are genuine injected application services
       const keys = Object.keys(comp);
       for (const key of keys) {
@@ -649,12 +592,8 @@ export class DiInspectorService {
             isValidApplicationService(val.constructor, val)
           ) {
             activeInstances.add(val);
-            const isNodeProvided =
-              Array.isArray(declaredProviders) &&
-              declaredProviders.some((p: any) => (p?.provide || p) === val.constructor);
-
             this.handleResolution(
-              isNodeProvided ? targetInjector : this.rootEnvInjector,
+              targetInjector,
               val.constructor,
               val,
               compName,
