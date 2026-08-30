@@ -13,8 +13,9 @@ export const appConfig: ApplicationConfig = {
       withExperimentalAutoCleanupInjectors()
     ),
     provideHttpClient(),
-    // Unified DI Scope & Runtime Inspector with dynamic HUD auto-mount (0 bytes in production):
+    // Unified DI Scope & Runtime Inspector with dynamic HUD auto-mount:
     provideDiInspector({
+      enabled: true,
       hotkey: 'ctrl+shift+d',
       floatingPill: true,
     }),
