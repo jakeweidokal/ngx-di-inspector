@@ -28,11 +28,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build All Packages & Demo App
+        run: pnpm build
+
       - name: Run Linting
         run: pnpm lint
 
       - name: Run Unit Tests
         run: pnpm test
-
-      - name: Build All Packages & Demo App
-        run: pnpm build

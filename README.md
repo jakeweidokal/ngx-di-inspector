@@ -103,7 +103,7 @@ export const appConfig: ApplicationConfig = {
 
 ## 🛡️ ESLint Static Analysis Plugin
 
-Keep your entire team aligned. The ESLint plugin warns developers whenever a service marked with `@Injectable({ providedIn: 'root' })` is mistakenly re-declared in component metadata.
+Keep your entire team aligned. The ESLint plugin warns developers whenever a service marked with `@Injectable({ providedIn: 'root' })` is mistakenly re-declared in component, directive, or route `providers`.
 
 ### Flat Config (`eslint.config.js`):
 

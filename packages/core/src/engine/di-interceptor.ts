@@ -1,4 +1,5 @@
 import {
+  ApplicationRef,
   computed,
   DestroyRef,
   EnvironmentInjector,
@@ -8,11 +9,14 @@ import {
   isDevMode,
   signal,
   type ProviderToken,
+  ɵgetLContext as getLContext,
 } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs';
 import { INTENTIONAL_SHADOW_META, SCOPED_TOKEN_META } from '../helpers/symbols.js';
 import { extractProvidedFilePath } from '../helpers/file-path.js';
 import { getIntentionalShadow } from '../helpers/provide-shadowed.js';
-import { isInternalFrameworkToken } from '../helpers/token-filter.js';
+import { isInternalFrameworkToken, isValidApplicationService } from '../helpers/token-filter.js';
 import type { DiAnomalyReport } from '../models/anomaly.model.js';
 import type {
   DiInspectorConfig,
@@ -33,6 +37,8 @@ let isHookInstalled = false;
 export class DiInspectorService {
   private readonly rootEnvInjector = inject(EnvironmentInjector);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly appRef = inject(ApplicationRef, { optional: true });
+  private readonly router = inject(Router, { optional: true });
   readonly registry = new InstanceRegistry();
   private evaluator: ScopeEvaluator;
   private config: DiInspectorConfig = {
@@ -143,10 +149,29 @@ export class DiInspectorService {
     this.initializeHook();
     this.initPillPreference();
     this.setupGlobalHelper();
+    this.setupRouterListener();
 
-    // Initial scan after next microtask
+    // Initial scans across bootstrap lifecycle
     if (typeof setTimeout !== 'undefined') {
+      setTimeout(() => this.scanAll(), 0);
       setTimeout(() => this.scanAll(), 100);
+      setTimeout(() => this.scanAll(), 500);
+    }
+  }
+
+  private setupRouterListener(): void {
+    if (this.router) {
+      try {
+        this.router.events
+          .pipe(filter((e: any) => e instanceof NavigationEnd))
+          .subscribe(() => {
+            setTimeout(() => this.scanAll(), 0);
+            setTimeout(() => this.scanAll(), 100);
+            setTimeout(() => this.scanAll(), 350);
+          });
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -206,13 +231,14 @@ export class DiInspectorService {
   }
 
   initializeHook(): void {
-    if (isHookInstalled || !isDevMode()) return;
+    if (isHookInstalled) return;
+    if (this.config.enabled === false) return;
     isHookInstalled = true;
 
     const self = this;
     const originalGet = Injector.prototype.get;
 
-    // Wrap Injector.prototype.get for real-time resolution capture
+    // 1. Wrap abstract Injector.prototype.get
     Injector.prototype.get = function <T>(
       token: ProviderToken<T>,
       notFoundValue?: any,
@@ -221,7 +247,7 @@ export class DiInspectorService {
       const result = (originalGet as any).apply(this, arguments);
 
       try {
-        if (result && typeof result === 'object' && result !== notFoundValue) {
+        if (result && typeof result === 'object' && result !== notFoundValue && isValidApplicationService(token, result)) {
           self.handleResolution(this, token, result);
         }
       } catch {
@@ -231,14 +257,33 @@ export class DiInspectorService {
       return result;
     };
 
-    // Also wrap rootEnvInjector instance get method
+    // 2. Wrap R3Injector.prototype.get for EnvironmentInjector / Root resolution capture
+    try {
+      const r3Proto = Object.getPrototypeOf(this.rootEnvInjector);
+      if (r3Proto && typeof r3Proto.get === 'function' && !r3Proto.__ngx_di_hook__) {
+        r3Proto.__ngx_di_hook__ = true;
+        const originalR3Get = r3Proto.get;
+        r3Proto.get = function (token: any, notFoundValue?: any, flags?: any) {
+          const result = originalR3Get.apply(this, arguments);
+          try {
+            if (result && typeof result === 'object' && result !== notFoundValue && isValidApplicationService(token, result)) {
+              self.handleResolution(this, token, result);
+            }
+          } catch {}
+          return result;
+        };
+      }
+    } catch {}
+
+    // 3. Also wrap rootEnvInjector instance get method
     try {
       const envInj = this.rootEnvInjector as any;
-      if (envInj && typeof envInj.get === 'function') {
+      if (envInj && typeof envInj.get === 'function' && !envInj.__ngx_di_instance_hook__) {
+        envInj.__ngx_di_instance_hook__ = true;
         const originalEnvGet = envInj.get;
         envInj.get = function (token: any, notFoundValue?: any, flags?: any) {
           const result = originalEnvGet.apply(this, arguments);
-          if (result && typeof result === 'object' && result !== notFoundValue) {
+          if (result && typeof result === 'object' && result !== notFoundValue && isValidApplicationService(token, result)) {
             self.handleResolution(self.rootEnvInjector, token, result);
           }
           return result;
@@ -275,9 +320,19 @@ export class DiInspectorService {
       return;
     }
 
-    // Determine injector type & details
-    const isRoot = injector === this.rootEnvInjector || (injector as any).parent === null;
-    const isEnvInjector = 'destroy' in injector && typeof (injector as any).destroy === 'function';
+    // Check if there is a root environment instance for this token
+    let rootInstance: any = null;
+    try {
+      if (this.rootEnvInjector && typeof (this.rootEnvInjector as any).get === 'function') {
+        rootInstance = (this.rootEnvInjector as any).get(token, null, { optional: true });
+      }
+    } catch {}
+
+    // An instance is root ONLY if it matches the root environment injector's instance AND was not created in a child component scope
+    const isRoot = rootInstance
+      ? instance === rootInstance
+      : (injector === this.rootEnvInjector && !hostComponent);
+    const isEnvInjector = !isRoot && 'destroy' in injector && typeof (injector as any).destroy === 'function';
 
     let injectorType: DiInstanceRecord['injectorType'] = 'unknown';
     let injectorName = 'Child Injector';
@@ -290,19 +345,7 @@ export class DiInspectorService {
       injectorName = 'Route / Feature EnvironmentInjector';
     } else {
       injectorType = 'element-node';
-      injectorName = hostElementTag ? `<${hostElementTag}> NodeInjector` : 'Element NodeInjector';
-
-      if (!hostElementTag) {
-        try {
-          const el = (injector as any).elRef?.nativeElement || (injector as any).element?.nativeElement;
-          if (el instanceof HTMLElement) {
-            hostElementTag = el.tagName.toLowerCase();
-            injectorName = `<${hostElementTag}> NodeInjector`;
-          }
-        } catch {
-          // Ignore
-        }
-      }
+      injectorName = hostComponent || (hostElementTag ? `<${hostElementTag}> NodeInjector` : 'Element NodeInjector');
     }
 
     // Extract scoped token metadata if any
@@ -333,7 +376,7 @@ export class DiInspectorService {
       .slice(2, 6)
       .map(s => s.trim())
       .join('\n');
-    const filePath = extractProvidedFilePath(stack, hostComponent, injectorType);
+    const filePath = extractProvidedFilePath(stack, isRoot ? undefined : hostComponent, injectorType);
 
     const consumers = new Set<string>();
     if (hostComponent) {
@@ -359,7 +402,7 @@ export class DiInspectorService {
       consumers,
     });
 
-    // Auto-cleanup on injector destruction (supports withExperimentalAutoCleanupInjectors)
+    // Auto-cleanup on injector destruction
     if (!isRoot) {
       const self = this;
       const unregister = () => {
@@ -390,26 +433,9 @@ export class DiInspectorService {
       }
 
       // If this is a child instance of a root-singleton token and no root instance exists in registry yet,
-      // resolve root singleton from rootEnvInjector so both instances are visible and inspectable.
-      if (scopePolicy === 'root-singleton' || token?.ɵprov?.providedIn === 'root') {
-        const existing = this.registry.getRecordsForToken(tokenName);
-        const hasRoot = existing.some(r => r.injectorType === 'root-environment');
-        if (!hasRoot && this.rootEnvInjector && typeof (this.rootEnvInjector as any).get === 'function') {
-          try {
-            const rootInst = (this.rootEnvInjector as any).get(token, null, { optional: true });
-            if (
-              rootInst &&
-              typeof rootInst === 'object' &&
-              !Array.isArray(rootInst) &&
-              rootInst !== instance &&
-              !isInternalFrameworkToken(token, tokenName, rootInst)
-            ) {
-              this.handleResolution(this.rootEnvInjector, token, rootInst);
-            }
-          } catch {
-            // Ignore
-          }
-        }
+      // register root singleton from rootEnvInjector so both instances are visible and inspectable.
+      if (rootInstance && rootInstance !== instance && !this.registry.getRecordByInstance(rootInstance)) {
+        this.handleResolution(this.rootEnvInjector, token, rootInstance);
       }
     }
 
@@ -495,12 +521,12 @@ export class DiInspectorService {
 
   /**
    * Scans Root EnvironmentInjector records and all active DOM components.
-   * Automatically cleans up unmounted or destroyed instances (e.g. with withExperimentalAutoCleanupInjectors).
+   * Automatically detects all instantiated services, component-scoped singletons, and intentional/accidental shadows.
    */
   scanAll(): void {
     const activeInstances = new Set<object>();
 
-    // 1. Scan EnvironmentInjector records map (only real instantiated application services)
+    // 1. Scan EnvironmentInjector records map (application singletons)
     try {
       const records = (this.rootEnvInjector as any).records;
       if (records instanceof Map) {
@@ -511,9 +537,7 @@ export class DiInspectorService {
               val &&
               typeof val === 'object' &&
               !Array.isArray(val) &&
-              val.constructor &&
-              val.constructor !== Object &&
-              !isInternalFrameworkToken(token, getTokenName(token), val)
+              isValidApplicationService(token, val)
             ) {
               activeInstances.add(val);
               this.handleResolution(this.rootEnvInjector, token, val);
@@ -525,7 +549,64 @@ export class DiInspectorService {
       // Ignore
     }
 
-    // 2. Scan DOM for active components and their injected services
+    // Helper to inspect a single component instance
+    const inspectComponent = (
+      comp: any,
+      el?: HTMLElement,
+      nodeInjector?: Injector | null
+    ) => {
+      if (!comp || typeof comp !== 'object' || Array.isArray(comp)) return;
+      if (comp.constructor === Object || typeof comp.constructor !== 'function') return;
+
+      const compCtor = comp.constructor;
+      const compName = compCtor.name || (el ? el.tagName.toLowerCase() : 'AnonymousComponent');
+      const hostTag = el ? el.tagName.toLowerCase() : undefined;
+      const targetInjector = nodeInjector || this.rootEnvInjector;
+
+      // Attach unmount hook to component for instant auto-cleanup
+      if (!(comp as any).__ngx_di_hook__) {
+        try {
+          (comp as any).__ngx_di_hook__ = true;
+          const originalCompDestroy = comp.ngOnDestroy;
+          const self = this;
+          comp.ngOnDestroy = function (...args: any[]) {
+            try {
+              setTimeout(() => self.scanAll(), 0);
+            } catch {}
+            return originalCompDestroy ? originalCompDestroy.apply(this, args) : undefined;
+          };
+        } catch {
+          // Ignore
+        }
+      }
+
+      // Inspect component properties that are genuine injected application services
+      const keys = Object.keys(comp);
+      for (const key of keys) {
+        try {
+          const val = comp[key];
+          if (
+            val &&
+            typeof val === 'object' &&
+            !Array.isArray(val) &&
+            isValidApplicationService(val.constructor, val)
+          ) {
+            activeInstances.add(val);
+            this.handleResolution(
+              targetInjector,
+              val.constructor,
+              val,
+              compName,
+              hostTag
+            );
+          }
+        } catch {
+          // Ignore property getter errors
+        }
+      }
+    };
+
+    // 2. Scan DOM for active components
     if (typeof document !== 'undefined') {
       try {
         const ng = (window as any).ng;
@@ -533,55 +614,55 @@ export class DiInspectorService {
 
         for (let i = 0; i < allElements.length; i++) {
           const el = allElements[i] as HTMLElement;
-          if (ng?.getComponent) {
-            const comp = ng.getComponent(el);
-            if (comp) {
-              const compName = comp.constructor?.name || el.tagName.toLowerCase();
-              const nodeInjector = ng.getInjector ? ng.getInjector(el) : null;
+          let comp: any = null;
+          let nodeInjector: any = null;
 
-              // Attach unmount hook to component for instant auto-cleanup
-              if (!(comp as any).__ngx_di_hook__) {
-                try {
-                  (comp as any).__ngx_di_hook__ = true;
-                  const originalCompDestroy = comp.ngOnDestroy;
-                  const self = this;
-                  comp.ngOnDestroy = function (...args: any[]) {
-                    try {
-                      setTimeout(() => self.scanAll(), 0);
-                    } catch {}
-                    return originalCompDestroy ? originalCompDestroy.apply(this, args) : undefined;
-                  };
-                } catch {
-                  // Ignore
-                }
+          // Strategy A: window.ng
+          if (ng && typeof ng.getComponent === 'function') {
+            try {
+              comp = ng.getComponent(el);
+              if (ng.getInjector) {
+                nodeInjector = ng.getInjector(el);
               }
+            } catch {}
+          }
 
-              // Inspect component properties for injected services
-              const keys = Object.keys(comp);
-              for (const key of keys) {
-                const val = comp[key];
-                if (
-                  val &&
-                  typeof val === 'object' &&
-                  !Array.isArray(val) &&
-                  val.constructor &&
-                  val.constructor !== Object
-                ) {
-                  const tokenName = getTokenName(val.constructor);
-                  if (!isInternalFrameworkToken(val.constructor, tokenName, val)) {
-                    activeInstances.add(val);
-                    const targetInjector = nodeInjector || this.rootEnvInjector;
-                    this.handleResolution(
-                      targetInjector,
-                      val.constructor,
-                      val,
-                      compName,
-                      el.tagName.toLowerCase()
-                    );
+          // Strategy B: Angular Ivy ɵgetLContext
+          if (!comp && typeof getLContext === 'function') {
+            try {
+              const ctx = getLContext(el);
+              if (ctx && ctx.component) {
+                comp = ctx.component;
+              }
+            } catch {}
+          }
+
+          // Strategy C: Direct DOM element __ngContext__ inspection
+          if (!comp) {
+            try {
+              const ngCtx = (el as any).__ngContext__;
+              if (ngCtx) {
+                if (Array.isArray(ngCtx)) {
+                  const candidate = ngCtx[8];
+                  if (
+                    candidate &&
+                    typeof candidate === 'object' &&
+                    candidate.constructor &&
+                    candidate.constructor !== Object &&
+                    typeof candidate.constructor === 'function' &&
+                    Boolean((candidate.constructor as any).ɵcmp)
+                  ) {
+                    comp = candidate;
                   }
+                } else if (typeof ngCtx === 'object' && ngCtx.component) {
+                  comp = ngCtx.component;
                 }
               }
-            }
+            } catch {}
+          }
+
+          if (comp && typeof comp === 'object' && comp.constructor && comp.constructor !== Object) {
+            inspectComponent(comp, el, nodeInjector);
           }
         }
       } catch {
@@ -589,7 +670,24 @@ export class DiInspectorService {
       }
     }
 
-    // 3. Prune any child instances (element-node / route-environment) no longer referenced by active DOM components or destroyed injectors
+    // 3. Also scan ApplicationRef root component trees if available
+    try {
+      if (this.appRef && this.appRef.components) {
+        for (const compRef of this.appRef.components) {
+          if (compRef && compRef.instance) {
+            inspectComponent(
+              compRef.instance,
+              compRef.location?.nativeElement as HTMLElement | undefined,
+              compRef.injector
+            );
+          }
+        }
+      }
+    } catch {
+      // Ignore
+    }
+
+    // 4. Prune child instances that are truly destroyed
     if (typeof document !== 'undefined') {
       const allRecords = this.registry.getAllRecords();
       for (const rec of allRecords) {
@@ -600,7 +698,7 @@ export class DiInspectorService {
               rec.injectorRef._destroyed === true ||
               (typeof rec.injectorRef.isDestroyed === 'function' && rec.injectorRef.isDestroyed()));
 
-          if (isDestroyed || !activeInstances.has(rec.instance)) {
+          if (isDestroyed || (activeInstances.size > 0 && !activeInstances.has(rec.instance))) {
             this.registry.unregisterInstance(rec.id);
           }
         }
